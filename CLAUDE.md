@@ -32,6 +32,17 @@ TortoiseGit is the inspiration and the default reference. When deciding how a fe
 - **GUI toolkit**: Slint (native-ish styles per OS).
 - **Linux file manager first**: Nautilus (nautilus-python extension that calls the launcher).
 
+## Work runs through breeze
+
+KoopaGit's work runs through breeze. Each piece of work is a breeze item: a GitHub issue with the
+`breeze` label. Breeze carries an item from its spec, through the build, to a merged pull request.
+
+- `breeze.yml` at the repo root is the contract: the `setup` and `verify` commands, the CI
+  workflow, and where specs and plans go (`docs/superpowers/specs`, `docs/superpowers/plans`).
+- File new work as a breeze item. Don't start it ad hoc.
+- Specs and plans under `docs/superpowers/` are history. Don't rewrite them for later changes,
+  such as the rename from "autopilot" to breeze.
+
 ## Git history
 
 Keep `main` linear. Before merging a branch into `main`, rebase it onto the current `main` (`git rebase main`) so its commits sit on top. A merge commit (`git merge --no-ff`) is fine after that, but never merge an un-rebased branch, and never merge `main` into a feature branch.
