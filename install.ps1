@@ -15,7 +15,7 @@ KoopaGit is installed in one of two ways:
   machine ($env:KOOPAGIT_VERSION: that release instead), checks its SHA-256
   checksum against SHA256SUMS and runs the installer inside it, so it also
   works as
-    irm https://raw.githubusercontent.com/ClaveConsulting/koopagit/main/install.ps1 | iex
+    irm https://raw.githubusercontent.com/jonassaa/koopagit/main/install.ps1 | iex
   The installer inside an extracted release archive installs the programs
   next to it. A prebuilt install needs only Git for Windows.
 - From source. In a checkout, with -FromSource, or when no release fits this
@@ -79,7 +79,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $MinRust = [version]'1.92'
-$ProjectUrl = 'https://github.com/ClaveConsulting/koopagit'
+$ProjectUrl = 'https://github.com/jonassaa/koopagit'
 $RepoUrl = "$ProjectUrl.git"
 $ReleasesUrl = "$ProjectUrl/releases"
 # The release archive for Windows x64 (see scripts/package-release.sh).

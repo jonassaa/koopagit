@@ -26,5 +26,5 @@ A fixture for scripts/test-release-notes.sh.
 
 - The first feature.
 
-[Unreleased]: https://github.com/ClaveConsulting/koopagit/compare/v0.2.0...HEAD
-[0.2.0]: https://github.com/ClaveConsulting/koopagit/compare/v0.1.1...v0.2.0
+[Unreleased]: https://github.com/jonassaa/koopagit/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/jonassaa/koopagit/compare/v0.1.1...v0.2.0

@@ -59,5 +59,5 @@ is listed in `SHA256SUMS`.
   status), keeps a bounded status cache, sends folders and selections of any
   size on standard input, and clears a badge whose file no longer has one.
 
-[Unreleased]: https://github.com/ClaveConsulting/koopagit/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/ClaveConsulting/koopagit/releases/tag/v0.1.0
+[Unreleased]: https://github.com/jonassaa/koopagit/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/jonassaa/koopagit/releases/tag/v0.1.0
