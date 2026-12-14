@@ -7,6 +7,8 @@ and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-14
+
 ### Changed
 
 - A dialog command typed in a terminal returns to the prompt at once, and
@@ -15,6 +17,12 @@ and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - `koopagit update` installs the latest release, whichever way KoopaGit was
   installed. `koopagit update --from-source` builds the latest `main` from
   source, as `koopagit update` did for a build from source before.
+
+### Fixed
+
+- In the diff and patch panes, changed-character highlights, the caret, the
+  selection and click positions line up with the text instead of drifting
+  right along a long line.
 
 ## [0.1.0] - 2026-12-11
 
@@ -59,5 +67,6 @@ is listed in `SHA256SUMS`.
   status), keeps a bounded status cache, sends folders and selections of any
   size on standard input, and clears a badge whose file no longer has one.
 
-[Unreleased]: https://github.com/jonassaa/koopagit/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/jonassaa/koopagit/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/jonassaa/koopagit/releases/tag/v0.2.0
 [0.1.0]: https://github.com/jonassaa/koopagit/releases/tag/v0.1.0
