@@ -8,7 +8,7 @@
 #
 # <platform> is windows-x64, macos-arm64, macos-x86_64 or linux-x86_64. Each is
 # built on its own system (macos-x86_64 on any Mac); on Windows the script runs
-# under Git Bash. The release workflow sets KOOPAGIT_PREBUILT=1 for the build.
+# under Git Bash.
 set -eu
 
 usage() {

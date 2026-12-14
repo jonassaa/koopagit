@@ -127,12 +127,14 @@ download marks the app as quarantined, and the installer removes that mark.
 **Update:** run `koopagit update`. Your install location, `koopagit` command and
 file-manager integration stay as they are.
 
-- A prebuilt installation downloads the installer from `main` and runs it with
+- `koopagit update` downloads the installer from `main` and runs it with
   `--update`. It installs the latest release, or says
-  `KoopaGit is already up to date (<version>).`
-- A build from source downloads the latest `main` into a folder of its own and
-  runs that folder's installer with `--update`. The checkout you installed from
-  is not changed, whatever branch or changes it has. The folder is
+  `KoopaGit is already up to date (<version>).` This holds for a build from
+  source too: it is replaced by the release.
+- `koopagit update --from-source` downloads the latest `main` into a folder of
+  its own and runs that folder's installer with `--update`, which builds it.
+  The checkout you installed from is not changed, whatever branch or changes
+  it has. The folder is
   `~/Library/Caches/KoopaGit/update` on macOS, `~/.cache/koopagit/update` on
   Linux and `%LOCALAPPDATA%\KoopaGit\update` on Windows. It keeps the build, so
   later updates are faster. Uninstalling removes it.

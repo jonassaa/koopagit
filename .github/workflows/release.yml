@@ -71,9 +71,6 @@ jobs:
             os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
     runs-on: ${{ matrix.os }}
-    env:
-      # Tells `koopagit update` that this is a prebuilt installation.
-      KOOPAGIT_PREBUILT: "1"
     # No Rust cache: a release always builds clean.
     steps:
       - uses: actions/checkout@v7

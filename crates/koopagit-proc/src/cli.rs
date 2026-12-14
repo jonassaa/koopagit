@@ -900,9 +900,13 @@ const SPECS: &[Spec] = &[
     ),
     spec(
         "update",
-        "Update KoopaGit to the latest version of its source",
+        "Update KoopaGit to the latest release",
         None,
-        &[],
+        &[switch(
+            "fromsource",
+            "from-source",
+            "Build the latest main from source instead",
+        )],
     ),
     spec("updatecheck", "Check for updates", None, &[]),
     spec("worktreelist", "Open the Worktree List dialog", REPO, &[]),
@@ -1065,9 +1069,13 @@ mod tests {
     }
 
     #[test]
-    fn update_takes_no_arguments() {
+    fn update_takes_only_from_source() {
         let inv = parse(["update"]).unwrap();
         assert_eq!(inv, Invocation::new("update"));
+        assert_eq!(
+            parse(["update", "--from-source"]).unwrap(),
+            Invocation::new("update").with_switch("fromsource")
+        );
         assert_eq!(
             parse(["update", "x"]).unwrap_err().kind(),
             ErrorKind::UnknownArgument

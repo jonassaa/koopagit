@@ -1,10 +1,13 @@
-//! `koopagit update`: fetches `main` from the origin of the checkout this installation was
-//! built from (or from the KoopaGit repository) into a folder of its own, and runs that
-//! folder's installer with `--update` (`-Update` on Windows). The checkout is only read.
+//! `koopagit update`: downloads the installer from `main` and runs it with `--update`
+//! (`-Update` on Windows), which installs the latest release, whichever way this installation
+//! was made.
+//!
+//! `koopagit update --from-source` instead fetches `main` from the origin of the checkout this
+//! installation was built from (or from the KoopaGit repository) into a folder of its own, and
+//! runs that folder's installer with `--update`. The checkout is only read.
 //!
 //! An addition beyond TortoiseGit (docs/divergences.md). The build and install logic stays in
-//! `install.sh` / `install.ps1`; this only finds the repository, keeps the update folder at the
-//! latest commit and runs the installer.
+//! `install.sh` / `install.ps1`; this only finds the installer and runs it.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -14,6 +17,10 @@ use koopagit_core::git_cli::{Git, GitOutput};
 
 /// The subcommand's name.
 pub const COMMAND: &str = "update";
+
+/// The switch (`--from-source`) that builds the latest `main` instead of installing the
+/// latest release.
+pub const FROM_SOURCE: &str = "fromsource";
 
 /// The branch an update follows, on the repository's `origin`.
 const BRANCH: &str = "main";
@@ -25,9 +32,6 @@ const REPO_URL: &str = "https://github.com/ClaveConsulting/koopagit.git";
 /// In the update folder's git folder: the full hash of the commit the last successful install
 /// built. Missing while an install has not finished, so the next update installs again.
 const RECORD: &str = "koopagit-installed";
-
-/// Set by the release workflow (`KOOPAGIT_PREBUILT=1`) for a prebuilt release binary.
-const PREBUILT: bool = matches!(option_env!("KOOPAGIT_PREBUILT"), Some(v) if !v.is_empty());
 
 /// The installers on `main`, as the README's install commands download them.
 const INSTALL_SH_URL: &str =
@@ -64,6 +68,7 @@ pub struct Env {
     pub koopagit_src: Option<OsString>,
     pub xdg_state_home: Option<OsString>,
     pub xdg_cache_home: Option<OsString>,
+    pub cargo_home: Option<OsString>,
     /// The entries of `PATH`.
     pub path: Vec<PathBuf>,
 }
@@ -79,6 +84,7 @@ impl Env {
             koopagit_src: std::env::var_os("KOOPAGIT_SRC"),
             xdg_state_home: std::env::var_os("XDG_STATE_HOME"),
             xdg_cache_home: std::env::var_os("XDG_CACHE_HOME"),
+            cargo_home: std::env::var_os("CARGO_HOME"),
             path: std::env::var_os("PATH")
                 .map(|p| std::env::split_paths(&p).collect())
                 .unwrap_or_default(),
@@ -317,10 +323,21 @@ fn download_command(os: Os, file: &Path) -> Installer {
     }
 }
 
-/// The installer run for `exe`, a prebuilt binary, from the downloaded installer `file`.
-/// `bin_dir` is the macOS `koopagit` command's folder, when found; Linux and Windows
-/// ignore it.
-fn prebuilt_installer(
+/// The folder `cargo install` puts programs in: `$CARGO_HOME/bin`, else `~/.cargo/bin`.
+fn cargo_bin(env: &Env) -> Option<PathBuf> {
+    env.cargo_home
+        .as_ref()
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| env.home.as_ref().map(|h| h.join(".cargo")))
+        .map(|d| d.join("bin"))
+}
+
+/// The installer run that installs the latest release over `exe`, from the downloaded
+/// installer `file`. `bin_dir` is the folder the release's programs go to: on macOS the
+/// `koopagit` command's folder, on Linux the programs' folder; `None` leaves it to the
+/// installer. Windows installs into `exe`'s folder.
+fn release_installer(
     os: Os,
     exe: &Path,
     bin_dir: Option<&Path>,
@@ -333,12 +350,21 @@ fn prebuilt_installer(
     };
     Ok(match os {
         Os::Macos => sh(macos_env(exe, bin_dir)?),
-        Os::Linux => sh(vec![(
-            "KOOPAGIT_BIN_DIR",
-            exe.parent().unwrap_or(exe).to_path_buf(),
-        )]),
+        Os::Linux => sh(bin_dir
+            .map(|d| ("KOOPAGIT_BIN_DIR", d.to_path_buf()))
+            .into_iter()
+            .collect()),
         Os::Windows => windows_installer(file, exe),
     })
+}
+
+/// On Linux, the folder the release's programs go to: `exe`'s folder, unless that is where
+/// `cargo install` put a build from source. The installer removes those programs, so the
+/// release goes to its default folder (`~/.local/bin`) instead.
+fn linux_bin_dir(exe: &Path, cargo_bin: Option<&Path>) -> Option<PathBuf> {
+    let dir = exe.parent()?;
+    let from_source = cargo_bin.is_some_and(|c| canonical(c).as_deref().unwrap_or(c) == dir);
+    (!from_source).then(|| dir.to_path_buf())
 }
 
 /// A new, empty folder `<base>/koopagit-update-<process id>`, or with `-1`, `-2`, ... after
@@ -566,13 +592,15 @@ fn describe(git: &Git, rev: &str) -> String {
     git_text(git, &["log", "-1", "--format=%h %s", rev]).unwrap_or_else(|_| first_seven(rev))
 }
 
-pub fn run() -> ExitCode {
+/// Runs `koopagit update`; `from_source` is `--from-source`.
+pub fn run(from_source: bool) -> ExitCode {
     let exe = std::env::current_exe()
         .and_then(std::fs::canonicalize)
         .map(without_verbatim_prefix);
+    let (os, env, build_dir) = (Os::current(), Env::current(), build_checkout());
     let result = match exe {
-        Ok(exe) if PREBUILT => update_prebuilt(Os::current(), &Env::current(), &exe),
-        Ok(exe) => update(Os::current(), &Env::current(), &build_checkout(), &exe),
+        Ok(exe) if from_source => update_from_source(os, &env, &build_dir, &exe),
+        Ok(exe) => update_to_release(os, &env, &build_dir, &exe),
         Err(e) => Err(format!("cannot find the running koopagit: {e}")),
     };
     match result {
@@ -584,22 +612,26 @@ pub fn run() -> ExitCode {
     }
 }
 
-/// The whole command for a prebuilt binary: downloads the installer from `main` into a new
-/// temporary folder and runs it with `--update`. It stops early, by itself, when the
-/// installed version is the latest release. `exe` is the running binary, canonicalized.
-fn update_prebuilt(os: Os, env: &Env, exe: &Path) -> Result<(), String> {
+/// The whole command without `--from-source`: downloads the installer from `main` into a new
+/// temporary folder and runs it with `--update`, which installs the latest release. It stops
+/// early, by itself, when the installed version is the latest release. `build_dir` is the
+/// checkout the binary was built from, and `exe` the running binary, canonicalized.
+fn update_to_release(os: Os, env: &Env, build_dir: &Path, exe: &Path) -> Result<(), String> {
+    let build = canonical(build_dir);
+    check_build_folder(os, build.as_deref().unwrap_or(build_dir), exe)?;
     println!("Checking the latest KoopaGit release...");
     let bin_dir = match os {
         Os::Macos => command_folder(&search_dirs(env), exe, |f| std::fs::read_to_string(f).ok()),
-        Os::Linux | Os::Windows => None,
+        Os::Linux => linux_bin_dir(exe, cargo_bin(env).as_deref()),
+        Os::Windows => None,
     };
     let temp = new_temp_folder(&std::env::temp_dir())?;
-    let result = run_prebuilt_installer(os, env, exe, bin_dir.as_deref(), &temp);
+    let result = run_release_installer(os, env, exe, bin_dir.as_deref(), &temp);
     let _ = std::fs::remove_dir_all(&temp);
     result
 }
 
-fn run_prebuilt_installer(
+fn run_release_installer(
     os: Os,
     env: &Env,
     exe: &Path,
@@ -607,7 +639,7 @@ fn run_prebuilt_installer(
     temp: &Path,
 ) -> Result<(), String> {
     let file = installer_script(os, temp);
-    let installer = prebuilt_installer(os, exe, bin_dir, &file)?;
+    let installer = release_installer(os, exe, bin_dir, &file)?;
 
     let download = download_command(os, &file);
     let url = installer_url(os);
@@ -653,9 +685,9 @@ fn run_prebuilt_installer(
     ))
 }
 
-/// The whole command. `build_dir` is the checkout the binary was built from, and `exe` the
-/// running binary, canonicalized.
-fn update(os: Os, env: &Env, build_dir: &Path, exe: &Path) -> Result<(), String> {
+/// The whole command with `--from-source`. `build_dir` is the checkout the binary was built
+/// from, and `exe` the running binary, canonicalized.
+fn update_from_source(os: Os, env: &Env, build_dir: &Path, exe: &Path) -> Result<(), String> {
     let candidates = source_candidates(os, build_dir, env);
     let source = find_source(&candidates, origin_of);
     match &source.checkout {
@@ -730,7 +762,7 @@ fn update(os: Os, env: &Env, build_dir: &Path, exe: &Path) -> Result<(), String>
         .map(|l| l.display().to_string())
         .unwrap_or_else(|| "unknown".into());
     Err(format!(
-        "the update failed. The installer's log is at {log}. Run koopagit update again to retry."
+        "the update failed. The installer's log is at {log}. Run koopagit update --from-source again to retry."
     ))
 }
 
@@ -874,11 +906,11 @@ mod tests {
     }
 
     #[test]
-    fn prebuilt_installer_for_macos() {
+    fn release_installer_for_macos() {
         let exe = Path::new("/Applications/KoopaGit.app/Contents/MacOS/koopagit-proc");
         let file = Path::new("/tmp/x/install.sh");
         assert_eq!(
-            prebuilt_installer(Os::Macos, exe, Some(Path::new("/home/u/bin")), file),
+            release_installer(Os::Macos, exe, Some(Path::new("/home/u/bin")), file),
             Ok(Installer {
                 program: p("sh"),
                 args: vec![file.into(), "--update".into()],
@@ -889,20 +921,20 @@ mod tests {
             })
         );
         assert_eq!(
-            prebuilt_installer(Os::Macos, exe, None, file).unwrap().env,
+            release_installer(Os::Macos, exe, None, file).unwrap().env,
             [("KOOPAGIT_APPS_DIR", p("/Applications"))]
         );
     }
 
     #[test]
-    fn prebuilt_installer_refuses_a_macos_binary_outside_koopagit_app() {
+    fn release_installer_refuses_a_macos_binary_outside_koopagit_app() {
         for exe in [
             "/usr/local/bin/koopagit-proc",
             "/Applications/Other.app/Contents/MacOS/koopagit-proc",
             "/Applications/KoopaGit.app/Contents/MacOS/koopagit-merge",
         ] {
             assert_eq!(
-                prebuilt_installer(
+                release_installer(
                     Os::Macos,
                     Path::new(exe),
                     None,
@@ -916,27 +948,70 @@ mod tests {
     }
 
     #[test]
-    fn prebuilt_installer_for_linux() {
+    fn release_installer_for_linux() {
         let exe = Path::new("/home/u/.local/bin/koopagit-proc");
         let file = Path::new("/tmp/x/install.sh");
-        let expected = Installer {
-            program: p("sh"),
-            args: vec![file.into(), "--update".into()],
-            env: vec![("KOOPAGIT_BIN_DIR", p("/home/u/.local/bin"))],
-        };
         assert_eq!(
-            prebuilt_installer(Os::Linux, exe, None, file),
-            Ok(expected.clone())
+            release_installer(Os::Linux, exe, Some(Path::new("/home/u/.local/bin")), file),
+            Ok(Installer {
+                program: p("sh"),
+                args: vec![file.into(), "--update".into()],
+                env: vec![("KOOPAGIT_BIN_DIR", p("/home/u/.local/bin"))],
+            })
         );
-        // The macOS command folder does not count on Linux.
+        // No folder: the installer's default.
         assert_eq!(
-            prebuilt_installer(Os::Linux, exe, Some(Path::new("/elsewhere")), file),
-            Ok(expected)
+            release_installer(Os::Linux, exe, None, file).unwrap().env,
+            []
         );
     }
 
     #[test]
-    fn prebuilt_installer_for_windows() {
+    fn cargo_bin_is_cargo_home_or_dot_cargo() {
+        assert_eq!(cargo_bin(&unix_env()), Some(p("/home/u/.cargo/bin")));
+        let env = Env {
+            cargo_home: Some("/opt/cargo".into()),
+            ..unix_env()
+        };
+        assert_eq!(cargo_bin(&env), Some(p("/opt/cargo/bin")));
+        let env = Env {
+            cargo_home: Some("".into()),
+            ..unix_env()
+        };
+        assert_eq!(cargo_bin(&env), Some(p("/home/u/.cargo/bin")));
+    }
+
+    #[test]
+    fn the_linux_release_goes_beside_a_prebuilt_install_but_not_into_cargo_bin() {
+        let cargo = Some(Path::new("/home/u/.cargo/bin"));
+        assert_eq!(
+            linux_bin_dir(Path::new("/usr/local/bin/koopagit-proc"), cargo),
+            Some(p("/usr/local/bin"))
+        );
+        // A build from source: the installer removes ~/.cargo/bin's programs.
+        assert_eq!(
+            linux_bin_dir(Path::new("/home/u/.cargo/bin/koopagit-proc"), cargo),
+            None
+        );
+        assert_eq!(
+            linux_bin_dir(Path::new("/home/u/.cargo/bin/koopagit-proc"), None),
+            Some(p("/home/u/.cargo/bin"))
+        );
+    }
+
+    #[test]
+    fn the_release_update_refuses_a_build_folder_binary() {
+        let build = Path::new("/no/such/checkout");
+        let exe = build.join("target").join("release").join("koopagit-proc");
+        let err = update_to_release(Os::Linux, &unix_env(), build, &exe).unwrap_err();
+        assert!(
+            err.starts_with("this koopagit runs from a build folder"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn release_installer_for_windows() {
         let dest = Path::new(r"C:\Program Files\KoopaGit");
         let exe = dest.join("koopagit-proc.exe");
         let file = Path::new(r"C:\Temp\x\install.ps1");
@@ -945,7 +1020,7 @@ mod tests {
         expected.extend(args(&["-Update", "-Dest"]));
         expected.push(dest.into());
         assert_eq!(
-            prebuilt_installer(Os::Windows, &exe, None, file),
+            release_installer(Os::Windows, &exe, None, file),
             Ok(Installer {
                 program: p("powershell.exe"),
                 args: expected,
@@ -1560,7 +1635,10 @@ mod tests {
         user_work(&fx);
         snapshot(&fx.user); // the first status may refresh the index
         let before = snapshot(&fx.user);
-        assert_eq!(update(Os::Linux, &fx.env(), &fx.user, &fx.exe()), Ok(()));
+        assert_eq!(
+            update_from_source(Os::Linux, &fx.env(), &fx.user, &fx.exe()),
+            Ok(())
+        );
         assert_eq!(snapshot(&fx.user), before);
         assert_installed_in_the_update_folder(&fx, 1);
     }
@@ -1575,7 +1653,10 @@ mod tests {
         snapshot(&fx.user);
         let before = snapshot(&fx.user);
         assert_eq!(before.branch, "");
-        assert_eq!(update(Os::Linux, &fx.env(), &fx.user, &fx.exe()), Ok(()));
+        assert_eq!(
+            update_from_source(Os::Linux, &fx.env(), &fx.user, &fx.exe()),
+            Ok(())
+        );
         assert_eq!(snapshot(&fx.user), before);
         assert_installed_in_the_update_folder(&fx, 1);
     }
@@ -1586,7 +1667,7 @@ mod tests {
         let fx = Fixture::new();
         let env = fx.env();
         let folder = fx.folder();
-        let run = |build: &Path| update(Os::Linux, &env, build, &fx.exe());
+        let run = |build: &Path| update_from_source(Os::Linux, &env, build, &fx.exe());
 
         // The first update, from the user's checkout.
         assert_eq!(run(&fx.user), Ok(()));
@@ -1603,7 +1684,7 @@ mod tests {
         assert_eq!(
             run(&folder),
             Err(format!(
-                "the update failed. The installer's log is at {}. Run koopagit update again to retry.",
+                "the update failed. The installer's log is at {}. Run koopagit update --from-source again to retry.",
                 log.display()
             ))
         );
@@ -1627,7 +1708,10 @@ mod tests {
     fn the_source_url_comes_from_koopagit_src_when_the_build_path_is_gone() {
         let fx = Fixture::new();
         let gone = fx.root.join("no-such-build-folder");
-        assert_eq!(update(Os::Linux, &fx.env(), &gone, &fx.exe()), Ok(()));
+        assert_eq!(
+            update_from_source(Os::Linux, &fx.env(), &gone, &fx.exe()),
+            Ok(())
+        );
         assert_eq!(
             git(&fx.folder(), &["config", "remote.origin.url"]),
             fx.url()
@@ -1642,7 +1726,7 @@ mod tests {
         // The command canonicalizes both paths; /var is a symlink on macOS.
         let user = fx.user.canonicalize().unwrap();
         let exe = user.join("target").join("release").join("koopagit-proc");
-        let err = update(Os::Linux, &fx.env(), &fx.user, &exe).unwrap_err();
+        let err = update_from_source(Os::Linux, &fx.env(), &fx.user, &exe).unwrap_err();
         assert!(
             err.starts_with("this koopagit runs from a build folder"),
             "{err}"

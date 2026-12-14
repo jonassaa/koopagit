@@ -147,12 +147,9 @@ fn main() -> ExitCode {
         (!cli::is_upstream_syntax(&args)).then(|| cli::parse(&args).unwrap_or_else(|e| e.exit()));
     // `koopagit update` runs in the terminal and opens no window. It is not a
     // TortoiseGitProc command, so `/command:update` still opens About.
-    if parsed
-        .as_ref()
-        .is_some_and(|i| i.command == update::COMMAND)
-    {
+    if let Some(inv) = parsed.as_ref().filter(|i| i.command == update::COMMAND) {
         apply_git_exe_path(&Settings::load_default());
-        return update::run();
+        return update::run(inv.has(update::FROM_SOURCE));
     }
     let invocation = match parsed {
         Some(i) => Ok(i),
