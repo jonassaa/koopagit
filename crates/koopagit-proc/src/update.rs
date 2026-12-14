@@ -27,17 +27,16 @@ const BRANCH: &str = "main";
 
 /// The repository the installers clone, and the one an update follows when no source
 /// checkout is found.
-const REPO_URL: &str = "https://github.com/ClaveConsulting/koopagit.git";
+const REPO_URL: &str = "https://github.com/jonassaa/koopagit.git";
 
 /// In the update folder's git folder: the full hash of the commit the last successful install
 /// built. Missing while an install has not finished, so the next update installs again.
 const RECORD: &str = "koopagit-installed";
 
 /// The installers on `main`, as the README's install commands download them.
-const INSTALL_SH_URL: &str =
-    "https://raw.githubusercontent.com/ClaveConsulting/koopagit/main/install.sh";
+const INSTALL_SH_URL: &str = "https://raw.githubusercontent.com/jonassaa/koopagit/main/install.sh";
 const INSTALL_PS1_URL: &str =
-    "https://raw.githubusercontent.com/ClaveConsulting/koopagit/main/install.ps1";
+    "https://raw.githubusercontent.com/jonassaa/koopagit/main/install.ps1";
 
 /// The platform, as a value, so every platform's branch is tested on every platform.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1031,8 +1030,8 @@ mod tests {
 
     #[test]
     fn the_installer_urls() {
-        let sh = "https://raw.githubusercontent.com/ClaveConsulting/koopagit/main/install.sh";
-        let ps1 = "https://raw.githubusercontent.com/ClaveConsulting/koopagit/main/install.ps1";
+        let sh = "https://raw.githubusercontent.com/jonassaa/koopagit/main/install.sh";
+        let ps1 = "https://raw.githubusercontent.com/jonassaa/koopagit/main/install.ps1";
         assert_eq!(installer_url(Os::Macos), sh);
         assert_eq!(installer_url(Os::Linux), sh);
         assert_eq!(installer_url(Os::Windows), ps1);
@@ -1150,7 +1149,7 @@ mod tests {
         assert_eq!(
             find_source(&candidates[..1], origins),
             Source {
-                url: "https://github.com/ClaveConsulting/koopagit.git".into(),
+                url: "https://github.com/jonassaa/koopagit.git".into(),
                 checkout: None,
             }
         );

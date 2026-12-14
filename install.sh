@@ -18,7 +18,7 @@
 # Outside a checkout it downloads the latest release for this machine
 # ($KOOPAGIT_VERSION: that release instead), checks its SHA-256 checksum and
 # runs the installer inside it, so it also works as
-#   curl -fsSL https://raw.githubusercontent.com/ClaveConsulting/koopagit/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/jonassaa/koopagit/main/install.sh | sh
 # In a checkout, with --from-source, or when no release fits this machine, it
 # builds from source; outside a checkout it clones the sources into
 # $KOOPAGIT_SRC (default: ~/.local/src/koopagit). The installer inside an
@@ -28,8 +28,8 @@ set -eu
 MIN_RUST=1.92
 MIN_MACOS=12
 MIN_NAUTILUS=43
-REPO_URL=https://github.com/ClaveConsulting/koopagit.git
-RELEASES_URL=https://github.com/ClaveConsulting/koopagit/releases
+REPO_URL=https://github.com/jonassaa/koopagit.git
+RELEASES_URL=https://github.com/jonassaa/koopagit/releases
 FINDER_EXT_ID=dev.koopagit.FinderSync
 MARKER="# added by the KoopaGit installer"
 CRATES="koopagit-shell koopagit-proc koopagit-merge koopagit-askpass"

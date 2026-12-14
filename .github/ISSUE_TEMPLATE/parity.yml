@@ -6,7 +6,7 @@ body:
     attributes:
       value: |
         KoopaGit is inspired by TortoiseGit and follows its behaviour by default.
-        Known, deliberate differences are listed in [docs/divergences.md](https://github.com/ClaveConsulting/koopagit/blob/main/docs/divergences.md).
+        Known, deliberate differences are listed in [docs/divergences.md](https://github.com/jonassaa/koopagit/blob/main/docs/divergences.md).
   - type: input
     id: feature
     attributes:

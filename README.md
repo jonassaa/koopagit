@@ -1,6 +1,6 @@
 # KoopaGit
 
-[![CI](https://github.com/ClaveConsulting/koopagit/actions/workflows/ci.yml/badge.svg)](https://github.com/ClaveConsulting/koopagit/actions/workflows/ci.yml)
+[![CI](https://github.com/jonassaa/koopagit/actions/workflows/ci.yml/badge.svg)](https://github.com/jonassaa/koopagit/actions/workflows/ci.yml)
 [![License: GPL v3+](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
 
 KoopaGit is a Git client for Windows, macOS and Linux, written in Rust, and a
@@ -27,18 +27,18 @@ conflict viewer.
 **macOS and Linux**, in a terminal:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/ClaveConsulting/koopagit/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/jonassaa/koopagit/main/install.sh | sh
 ```
 
 **Windows**, in PowerShell (not as administrator; it asks for admin rights
 once, when it needs them):
 
 ```powershell
-irm https://raw.githubusercontent.com/ClaveConsulting/koopagit/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/jonassaa/koopagit/main/install.ps1 | iex
 ```
 
 The installer downloads the latest KoopaGit release for your machine from the
-[Releases page](https://github.com/ClaveConsulting/koopagit/releases), checks
+[Releases page](https://github.com/jonassaa/koopagit/releases), checks
 its SHA-256 checksum against the release's `SHA256SUMS`, and installs it. It
 builds KoopaGit from source instead when it runs in a clone of the repository,
 with `--from-source` (Windows: `-FromSource`), or when no release fits the
@@ -104,7 +104,7 @@ some folders, list them one per line in `~/.config/koopagit/finder-roots`.
 
 **Download by hand:** download the archive for your machine
 (`koopagit-<version>-<platform>.tar.gz`, or `.zip` for Windows) and `SHA256SUMS`
-from the [Releases page](https://github.com/ClaveConsulting/koopagit/releases).
+from the [Releases page](https://github.com/jonassaa/koopagit/releases).
 Check the checksum, extract the archive and run the installer inside it:
 
 ```sh
@@ -145,13 +145,13 @@ Running the install command again also works.
 or **uninstall**:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/ClaveConsulting/koopagit/main/install.sh | sh -s -- --check
-curl -fsSL https://raw.githubusercontent.com/ClaveConsulting/koopagit/main/install.sh | sh -s -- --uninstall
+curl -fsSL https://raw.githubusercontent.com/jonassaa/koopagit/main/install.sh | sh -s -- --check
+curl -fsSL https://raw.githubusercontent.com/jonassaa/koopagit/main/install.sh | sh -s -- --uninstall
 ```
 
 ```powershell
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/ClaveConsulting/koopagit/main/install.ps1))) -Check
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/ClaveConsulting/koopagit/main/install.ps1))) -Uninstall
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/jonassaa/koopagit/main/install.ps1))) -Check
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/jonassaa/koopagit/main/install.ps1))) -Uninstall
 ```
 
 On Windows you can also uninstall from **Settings → Apps → KoopaGit →
@@ -182,7 +182,7 @@ you don't set `CARGO_BUILD_JOBS`, the installer allows one parallel build job
 per 3 GiB of RAM so the build doesn't run out of memory.
 
 The Windows installer is new. If it fails, follow the [manual steps](#windows)
-and [open an issue](https://github.com/ClaveConsulting/koopagit/issues).
+and [open an issue](https://github.com/jonassaa/koopagit/issues).
 
 ## Manual install
 
@@ -198,7 +198,7 @@ rather do them yourself.
 Then get the source:
 
 ```sh
-git clone https://github.com/ClaveConsulting/koopagit.git
+git clone https://github.com/jonassaa/koopagit.git
 cd koopagit
 ```
 
