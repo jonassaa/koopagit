@@ -231,6 +231,36 @@ impl Settings {
             .collect()
     }
 
+    /// Replaces a whole history list with `items`, first item at index 0.
+    pub fn set_history(&mut self, key: &str, name: &str, items: &[String]) {
+        let old = (0..).take_while(|i| self.values.contains_key(&format!("{key}\\{name}{i}")));
+        for i in old.collect::<Vec<_>>() {
+            self.values.remove(&format!("{key}\\{name}{i}"));
+        }
+        for (i, v) in items.iter().enumerate() {
+            self.values.insert(format!("{key}\\{name}{i}"), v.clone());
+        }
+    }
+
+    /// Rereads the keys below `prefix\` from the file. A change to them made
+    /// next is then saved against what other processes wrote meanwhile, and
+    /// does not mix with it key by key. Unsaved changes below `prefix\` are
+    /// dropped; other keys are untouched.
+    pub fn reload_prefix(&mut self, prefix: &str) -> Result<()> {
+        let Some(path) = &self.path else {
+            return Ok(());
+        };
+        let disk = read_values(path)?;
+        let p = format!("{prefix}\\");
+        self.values.retain(|k, _| !k.starts_with(&p));
+        self.baseline.retain(|k, _| !k.starts_with(&p));
+        for (k, v) in disk.into_iter().filter(|(k, _)| k.starts_with(&p)) {
+            self.values.insert(k.clone(), v.clone());
+            self.baseline.insert(k, v);
+        }
+        Ok(())
+    }
+
     /// Puts `item` at the front of a history list, keeping at most `max` items.
     pub fn push_history(&mut self, key: &str, name: &str, item: &str, max: usize) {
         if item.is_empty() {
@@ -240,13 +270,7 @@ impl Settings {
         list.retain(|i| i != item);
         list.insert(0, item.to_owned());
         list.truncate(max);
-        let old = (0..).take_while(|i| self.values.contains_key(&format!("{key}\\{name}{i}")));
-        for i in old.collect::<Vec<_>>() {
-            self.values.remove(&format!("{key}\\{name}{i}"));
-        }
-        for (i, v) in list.into_iter().enumerate() {
-            self.values.insert(format!("{key}\\{name}{i}"), v);
-        }
+        self.set_history(key, name, &list);
     }
 }
 
@@ -621,6 +645,50 @@ mod tests {
         s.remove_prefix("History");
         assert!(s.history(r"History\commit", "logmsgs").is_empty());
         assert_eq!(workdir_key(Path::new(r"C:\src\r")), r"C_\src\r");
+    }
+
+    #[test]
+    fn set_history_replaces_a_longer_list_without_stale_keys() {
+        let mut s = Settings::default();
+        let long: Vec<String> = ["a", "b", "c"].map(String::from).to_vec();
+        s.set_history("K", "n", &long);
+        assert_eq!(s.history("K", "n"), long);
+        s.set_history("K", "n", &["z".to_owned()]);
+        assert_eq!(s.history("K", "n"), ["z"]);
+        assert_eq!((s.get(r"K\n1"), s.get(r"K\n2")), (None, None));
+        s.set_history("K", "n", &[]);
+        assert!(s.history("K", "n").is_empty());
+        assert_eq!(s.count_prefix("K"), 0);
+    }
+
+    #[test]
+    fn reload_prefix_lets_a_stale_copy_edit_a_list_another_copy_changed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("s.ini");
+        let mut seed = Settings::load(&path).unwrap();
+        let abc: Vec<String> = ["A", "B", "C"].map(String::from).to_vec();
+        seed.set_history(r"History\L", "p", &abc);
+        seed.set("Other", 1);
+        seed.save().unwrap();
+        let mut stale = Settings::load(&path).unwrap();
+        stale.set("Mine", 2);
+        let mut other = Settings::load(&path).unwrap();
+        let zabc: Vec<String> = ["Z", "A", "B", "C"].map(String::from).to_vec();
+        other.set_history(r"History\L", "p", &zabc);
+        other.save().unwrap();
+        stale.reload_prefix(r"History\L").unwrap();
+        assert_eq!(stale.history(r"History\L", "p"), zabc);
+        let zac: Vec<String> = ["Z", "A", "C"].map(String::from).to_vec();
+        stale.set_history(r"History\L", "p", &zac);
+        stale.save().unwrap();
+        let file = Settings::load(&path).unwrap();
+        assert_eq!(file.history(r"History\L", "p"), zac);
+        assert_eq!(file.count_prefix(r"History\L"), 3);
+        // Keys outside the prefix keep their unsaved changes.
+        assert_eq!(
+            (file.get("Mine"), file.get("Other")),
+            (Some("2"), Some("1"))
+        );
     }
 
     #[test]

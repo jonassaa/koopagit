@@ -7,6 +7,16 @@ and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Added
+
+- Opening KoopaGit from Applications on macOS, the Start menu on Windows or
+  the app launcher on Linux opens a landing page. It lists the repositories
+  opened in KoopaGit, most recent first, and a click opens one's Log.
+  **Remove** takes an entry off the list, and **Open repository...** picks a
+  folder. `koopagit welcome` opens the page from a terminal.
+- The installers add a **KoopaGit** Start Menu shortcut on Windows and a
+  `koopagit.desktop` entry on Linux.
+
 ## [0.2.0] - 2026-12-14
 
 ### Changed

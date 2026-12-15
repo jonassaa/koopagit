@@ -4,7 +4,7 @@ A Finder Sync extension providing a context menu and status badges modelled on
 TortoiseGit's, packaged in `KoopaGit.app` together with the Rust binaries.
 
 ```
-KoopaGit.app/Contents/MacOS/KoopaGit          host app; runs menu actions (request files / `KoopaGit invoke ...`)
+KoopaGit.app/Contents/MacOS/KoopaGit          host app; runs menu actions (request files / `KoopaGit invoke ...`); opened normally, shows the landing page
 KoopaGit.app/Contents/MacOS/koopagit-shell    menus + statuses (JSON / TSV)
 KoopaGit.app/Contents/MacOS/koopagit-proc     the dialogs
 KoopaGit.app/Contents/MacOS/koopagit-merge    KoopaGitMerge (diff / conflict / patch viewer)

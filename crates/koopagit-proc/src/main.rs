@@ -9,6 +9,7 @@ mod refresh;
 mod update;
 
 use std::ffi::OsString;
+use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -68,6 +69,7 @@ const COMMANDS: &[(&str, Needs)] = &[
     ("switch", Needs::WorkingTree),
     ("tag", Needs::WorkingTreeOrBare),
     ("updatecheck", Needs::Nothing),
+    ("welcome", Needs::Nothing),
     ("stashsave", Needs::WorkingTree),
     ("stashapply", Needs::WorkingTree),
     ("stashpop", Needs::WorkingTree),
@@ -140,21 +142,36 @@ fn lookup(command: &str) -> Lookup {
     }
 }
 
-/// The arguments the launcher runs with: `log` for an empty command line
-/// inside a repository, else `args` unchanged.
-fn effective_args(args: Vec<OsString>, in_repository: impl FnOnce() -> bool) -> Vec<OsString> {
-    if args.is_empty() && in_repository() {
+/// The arguments the launcher runs with: for an empty command line, `log`
+/// inside a repository and `welcome` (the landing page) when no terminal is
+/// attached; else `args` unchanged.
+fn effective_args(
+    args: Vec<OsString>,
+    in_repository: impl FnOnce() -> bool,
+    on_terminal: impl FnOnce() -> bool,
+) -> Vec<OsString> {
+    if !args.is_empty() {
+        args
+    } else if in_repository() {
         vec![OsString::from("log")]
+    } else if !on_terminal() {
+        vec![OsString::from("welcome")]
     } else {
         args
     }
 }
 
 fn main() -> ExitCode {
-    let args = effective_args(std::env::args_os().skip(1).collect(), || {
-        let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-        Repo::discover_including_bare(&cwd).is_ok()
-    });
+    // Clap prints the usage text to stderr, so stderr tells whether a person
+    // at a terminal would see it.
+    let args = effective_args(
+        std::env::args_os().skip(1).collect(),
+        || {
+            let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+            Repo::discover_including_bare(&cwd).is_ok()
+        },
+        || std::io::stderr().is_terminal(),
+    );
     // Help, version and usage errors go to the terminal, not a message box.
     let parsed =
         (!cli::is_upstream_syntax(&args)).then(|| cli::parse(&args).unwrap_or_else(|e| e.exit()));
@@ -335,6 +352,10 @@ fn main() -> ExitCode {
             if needs != Needs::Nothing {
                 let _ = std::env::set_current_dir(repo.workdir());
             }
+            let mut settings = settings;
+            if records_recent(needs) {
+                record_recent(&mut settings, repo.workdir());
+            }
             let mut ctx = Context {
                 repo,
                 settings,
@@ -350,6 +371,26 @@ fn main() -> ExitCode {
         notify::changed(root, &changed_paths);
     }
     exit_code(result)
+}
+
+/// Whether a command records its repository in the recent list.
+fn records_recent(needs: Needs) -> bool {
+    matches!(needs, Needs::WorkingTree | Needs::WorkingTreeOrBare)
+}
+
+/// Puts `repo` first in the recent list and saves it. A failed save is
+/// reported on stderr and never stops the dialog.
+fn record_recent(settings: &mut Settings, repo: &Path) {
+    // Another launcher may have recorded since `settings` was loaded.
+    if let Err(e) = settings.reload_prefix(koopagit_core::recent::KEY) {
+        eprintln!("koopagit: could not read the recent repositories: {e}");
+        return;
+    }
+    if koopagit_core::recent::record(settings, repo)
+        && let Err(e) = settings.save()
+    {
+        eprintln!("koopagit: could not save the recent repositories: {e}");
+    }
 }
 
 /// Whether the launcher starts a copy of itself and exits at once: it has an
@@ -476,9 +517,11 @@ fn run_per_root(name: &str, invocation: &Invocation, paths: &[PathBuf]) -> ExitC
             continue;
         };
         let _ = std::env::set_current_dir(&root);
+        let mut settings = Settings::load_default();
+        record_recent(&mut settings, repo.workdir());
         let mut ctx = Context {
             repo,
-            settings: Settings::load_default(),
+            settings,
             invocation: invocation.clone(),
             paths: vec![root.clone()],
         };
@@ -587,6 +630,7 @@ fn dispatch(name: &str, ctx: Option<&mut Context>, inv: &Invocation) -> DialogRe
         ("dropmove", Some(ctx)) => d::extras::dropmove(ctx),
         ("dropcopyadd", Some(ctx)) => d::extras::dropcopyadd(ctx),
         ("about", _) => d::about::run(),
+        ("welcome", _) => d::welcome::run(Settings::load_default()),
         // A name in COMMANDS without a dialog for this context.
         _ => {
             msgbox::error("KoopaGit", NOT_IMPLEMENTED);
@@ -672,23 +716,41 @@ mod tests {
     #[test]
     fn empty_command_line_in_a_repository_runs_log() {
         assert_eq!(
-            effective_args(Vec::new(), || true),
+            effective_args(Vec::new(), || true, || panic!("asked for a terminal")),
             vec![OsString::from("log")]
         );
     }
 
     #[test]
-    fn empty_command_line_outside_a_repository_stays_empty() {
-        assert!(effective_args(Vec::new(), || false).is_empty());
+    fn empty_command_line_outside_a_repository_without_a_terminal_runs_welcome() {
+        assert_eq!(
+            effective_args(Vec::new(), || false, || false),
+            vec![OsString::from("welcome")]
+        );
+    }
+
+    #[test]
+    fn empty_command_line_outside_a_repository_on_a_terminal_stays_empty() {
+        assert!(effective_args(Vec::new(), || false, || true).is_empty());
     }
 
     #[test]
     fn a_command_line_with_arguments_is_unchanged_and_searches_nothing() {
         for args in [vec!["commit"], vec!["/command:about"], vec!["--wait"]] {
             let args: Vec<OsString> = args.into_iter().map(OsString::from).collect();
-            let got = effective_args(args.clone(), || panic!("searched for a repository"));
+            let got = effective_args(
+                args.clone(),
+                || panic!("searched for a repository"),
+                || panic!("asked for a terminal"),
+            );
             assert_eq!(got, args);
         }
+    }
+
+    #[test]
+    fn welcome_needs_nothing_and_checks_git() {
+        assert_eq!(lookup("welcome"), Lookup::Run("welcome", Needs::Nothing));
+        assert!(!NO_GIT.contains(&"welcome"));
     }
 
     fn needs(name: &str) -> Option<Needs> {
@@ -720,6 +782,51 @@ mod tests {
         assert_eq!(
             roots_to_run(&[PathBuf::from("/b"), PathBuf::from("/a")], root_of).0,
             [PathBuf::from("/b"), PathBuf::from("/a")]
+        );
+    }
+
+    #[test]
+    fn commands_that_open_on_a_repository_record_it() {
+        assert!(records_recent(Needs::WorkingTree));
+        assert!(records_recent(Needs::WorkingTreeOrBare));
+        assert!(!records_recent(Needs::Nothing));
+    }
+
+    #[test]
+    fn recording_saves_once_and_not_again_for_the_first_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("s.ini");
+        let mut settings = Settings::load(&path).unwrap();
+        record_recent(&mut settings, Path::new("/repo"));
+        let stored = Settings::load(&path).unwrap();
+        assert_eq!(
+            koopagit_core::recent::list(&stored),
+            [PathBuf::from("/repo")]
+        );
+        // Already first: the file is not written again. A save would add the
+        // header line this hand-written copy leaves out.
+        let by_hand = "History\\RecentRepositories\\path0 = /repo\n";
+        std::fs::write(&path, by_hand).unwrap();
+        record_recent(&mut settings, Path::new("/repo"));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), by_hand);
+    }
+
+    #[test]
+    fn recording_keeps_what_another_launcher_recorded_meanwhile() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("s.ini");
+        record_recent(&mut Settings::load(&path).unwrap(), Path::new("/a"));
+        let mut stale = Settings::load(&path).unwrap();
+        record_recent(&mut Settings::load(&path).unwrap(), Path::new("/z"));
+        record_recent(&mut stale, Path::new("/b"));
+        let stored = Settings::load(&path).unwrap();
+        assert_eq!(
+            koopagit_core::recent::list(&stored),
+            [
+                PathBuf::from("/b"),
+                PathBuf::from("/z"),
+                PathBuf::from("/a")
+            ]
         );
     }
 

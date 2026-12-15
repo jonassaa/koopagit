@@ -97,7 +97,8 @@ fn command() -> Command {
              Use --wait to wait until it closes.\n\n\
              TortoiseGitProc's syntax is also accepted:\n  \
              koopagit /command:log /path:.\n\n\
-             Run 'koopagit' without arguments inside a repository to open its log.\n\n\
+             Run 'koopagit' without arguments inside a repository to open its log, \
+             or 'koopagit welcome' to open recent repositories.\n\n\
              See 'koopagit help <command>' for a command's options.",
         )
         .arg(
@@ -910,6 +911,12 @@ const SPECS: &[Spec] = &[
         )],
     ),
     spec("updatecheck", "Check for updates", None, &[]),
+    spec(
+        "welcome",
+        "Show the landing page with recent repositories",
+        None,
+        &[],
+    ),
     spec("worktreelist", "Open the Worktree List dialog", REPO, &[]),
 ];
 
@@ -941,9 +948,16 @@ mod tests {
     }
 
     #[test]
+    fn welcome_opens_the_landing_page() {
+        let inv = parse(["welcome"]).unwrap();
+        assert_eq!(inv.command, "welcome");
+        assert_eq!(inv.get("path"), None);
+    }
+
+    #[test]
     fn help_says_what_the_bare_command_does() {
         let help = command().render_long_help().to_string();
-        let bare = "Run 'koopagit' without arguments inside a repository to open its log.";
+        let bare = "Run 'koopagit' without arguments inside a repository to open its log, or 'koopagit welcome' to open recent repositories.";
         let last = "See 'koopagit help <command>' for a command's options.";
         let (a, b) = (help.find(bare).expect("bare paragraph"), help.find(last));
         assert!(b.is_some_and(|b| a < b));

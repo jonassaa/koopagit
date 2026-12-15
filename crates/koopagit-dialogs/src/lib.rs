@@ -52,6 +52,7 @@ pub mod subupdate;
 pub mod sync;
 pub mod trashcan;
 pub mod viewers;
+pub mod welcome;
 pub mod window;
 pub mod worker;
 pub mod workingtree;

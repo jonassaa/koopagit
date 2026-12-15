@@ -1293,6 +1293,39 @@ install_linux_programs() {
     remove_cargo_programs
 }
 
+# A path for a desktop entry's quoted Exec argument: `"`, `` ` ``, `$` and `\`
+# get a backslash, as the desktop entry specification asks, and each `\` is
+# then written as `\\`, because the value is a string with its own escapes. A
+# `%` is written as `%%`, so that it is not read as a field code such as `%f`.
+desktop_exec_path() {
+    printf '%s' "$1" | sed -e 's/[\\"`$]/\\&/g' -e 's/\\/\\\\/g' -e 's/%/%%/g'
+}
+
+# The app launcher entry that opens the landing page, and its icon.
+install_desktop_entry() {
+    data=${XDG_DATA_HOME:-$HOME/.local/share}
+    entry=$data/applications/koopagit.desktop
+    icon=$data/icons/hicolor/scalable/apps/koopagit.svg
+    mkdir -p "$(dirname "$entry")" "$(dirname "$icon")"
+    cp "$(files_root)/assets/logo/koopagit-logo.svg" "$icon"
+    exec_path=$(desktop_exec_path "$programs/koopagit-proc")
+    cat >"$entry" <<EOF
+[Desktop Entry]
+Type=Application
+Name=KoopaGit
+Comment=Open a recent git repository
+Exec="$exec_path" /command:welcome
+Icon=koopagit
+Terminal=false
+Categories=Development;RevisionControl;
+EOF
+    if have update-desktop-database; then
+        update-desktop-database -q "$(dirname "$entry")" 2>/dev/null || true
+    fi
+    gtk-update-icon-cache -q -t "$data/icons/hicolor" 2>/dev/null || true
+    ok "Added KoopaGit to the app launcher ($(tilde "$entry"))"
+}
+
 install_linux() {
     if [ "$prebuilt" = 1 ]; then
         install_linux_programs
@@ -1301,6 +1334,7 @@ install_linux() {
         remove_prebuilt_programs "$bin_dir"
         programs=$cargo_bin
     fi
+    install_desktop_entry
     if [ "$with_nautilus" = 1 ]; then
         task "Installing the Nautilus extension and emblems" "$(files_root)/integrations/nautilus/install.sh"
     fi
@@ -1381,6 +1415,9 @@ next_steps() {
         info "Right-click a file or folder inside a git repository in Nautilus."
         [ "$env_d" = 1 ] && info "Log out and back in once so Nautilus picks up koopagit.conf."
     fi
+    if [ "$os" != macos ]; then
+        info "Open KoopaGit from your app launcher to see recent repositories."
+    fi
     [ -n "$fix_path" ] && info "Open a new terminal to pick up the PATH change."
     info "From a terminal:  koopagit log   |   koopagit commit   |   koopagit help"
     info "Update by running this installer again; remove with --uninstall."
@@ -1416,7 +1453,9 @@ uninstall_linux() {
     remove_prebuilt_programs "${KOOPAGIT_BIN_DIR:-$HOME/.local/bin}"
     data=${XDG_DATA_HOME:-$HOME/.local/share}
     for f in "$data/nautilus-python/extensions/koopagit_nautilus.py" \
-        "${XDG_CONFIG_HOME:-$HOME/.config}/environment.d/koopagit.conf"; do
+        "${XDG_CONFIG_HOME:-$HOME/.config}/environment.d/koopagit.conf" \
+        "$data/applications/koopagit.desktop" \
+        "$data/icons/hicolor/scalable/apps/koopagit.svg"; do
         if [ -e "$f" ]; then
             rm -f "$f"
             ok "Removed $(tilde "$f")"
