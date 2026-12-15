@@ -344,4 +344,5 @@ mod tests {
 #[path = "menus/log.rs"]
 pub mod log_menu;
 pub mod logactions;
+pub mod logtabs;
 pub mod logtools;
