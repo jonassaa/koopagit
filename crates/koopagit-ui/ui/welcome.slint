@@ -10,6 +10,11 @@ import { Theme } from "theme.slint";
 export struct RecentRow {
     name: string,
     path: string,
+    // The branch's short name, or the short commit id when `detached`; empty for no label.
+    branch: string,
+    detached: bool,
+    // When it was last opened, in words; empty when unknown.
+    opened: string,
 }
 
 export component WelcomeDialog inherits KoopaWindow {
