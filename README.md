@@ -12,9 +12,10 @@ Push/Pull/Fetch, Blame, Settings and the rest. KoopaGitMerge is the diff and
 conflict viewer.
 
 > **Status: early development.** Prebuilt releases are published for Windows
-> x64, macOS (Apple silicon and Intel) and Linux x86_64; the installer
-> downloads the latest one. Other platforms build from source. The programs
-> are not code-signed yet. The Windows Explorer extension is experimental.
+> x64, macOS on Apple silicon and Linux x86_64; the installer downloads the
+> latest one. Other platforms, Intel Macs among them, build from source. The
+> programs are not code-signed yet. The Windows Explorer extension is
+> experimental.
 
 | Platform | File manager integration |
 |---|---|
@@ -42,11 +43,11 @@ The installer downloads the latest KoopaGit release for your machine from the
 its SHA-256 checksum against the release's `SHA256SUMS`, and installs it. It
 builds KoopaGit from source instead when it runs in a clone of the repository,
 with `--from-source` (Windows: `-FromSource`), or when no release fits the
-machine: Windows on ARM64, Linux on ARM64, Linux with a glibc older than 2.35
-or musl, or no release published yet. In that last case it prints one line that
-says why, and `--check` (`-Check`) always reports the install method. A
-download that fails, or does not match its checksum, stops the installer, and
-nothing is installed.
+machine: Windows on ARM64, macOS on Intel, Linux on ARM64, Linux with a glibc
+older than 2.35 or musl, or no release published yet. In that last case it
+prints one line that says why, and `--check` (`-Check`) always reports the
+install method. A download that fails, or does not match its checksum, stops
+the installer, and nothing is installed.
 
 The installer is a full-screen wizard with a progress bar: **Check →
 Setup → Prepare → Install → Finish**. A build from source adds a **Build**
@@ -119,9 +120,10 @@ Expand-Archive .\koopagit-<version>-windows-x64.zip .
 powershell -ExecutionPolicy Bypass -File .\koopagit-<version>-windows-x64\install.ps1
 ```
 
-The `<platform>` is `windows-x64`, `macos-arm64` (Apple silicon),
-`macos-x86_64` (Intel) or `linux-x86_64`. The installer inside an archive
-installs the programs next to it and downloads nothing. On macOS a browser
+The `<platform>` is `windows-x64`, `macos-arm64` (Apple silicon) or
+`linux-x86_64`. Intel Macs have no archive: the installer builds KoopaGit from
+source on them. The installer inside an archive installs the programs next to
+it and downloads nothing. On macOS a browser
 download marks the app as quarantined, and the installer removes that mark.
 
 **Update:** run `koopagit update`. Your install location, `koopagit` command and

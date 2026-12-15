@@ -567,17 +567,19 @@ is_archive() {
     if [ "$os" = macos ]; then [ -d "$here/KoopaGit.app" ]; else [ -x "$here/bin/koopagit-proc" ]; fi
 }
 
+# Whether this Mac has Apple silicon; also true under Rosetta.
+is_apple_silicon() { [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ]; }
+
 # The archive that fits this machine, in $archive_platform; otherwise status 1
 # and the reason in $fallback.
 find_archive_platform() {
     if [ "$os" = macos ]; then
-        # 1 on Apple silicon, also under Rosetta.
-        if [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ]; then
+        if is_apple_silicon; then
             archive_platform=macos-arm64
-        else
-            archive_platform=macos-x86_64
+            return 0
         fi
-        return 0
+        fallback="No prebuilt KoopaGit for macOS on Intel"
+        return 1
     fi
     machine=$(uname -m)
     if [ "$machine" != x86_64 ]; then
@@ -617,6 +619,9 @@ find_release() {
 
 pick_method() {
     if is_archive; then
+        if [ "$os" = macos ] && ! is_apple_silicon; then
+            die "this archive is for Macs with Apple silicon. On an Intel Mac, run the installer from the README, which builds KoopaGit from source"
+        fi
         method=archive release=$(cat "$here/VERSION")
     elif [ "$from_source" = 1 ]; then
         source_reason=--from-source

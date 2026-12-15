@@ -17,6 +17,12 @@ and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - The installers add a **KoopaGit** Start Menu shortcut on Windows and a
   `koopagit.desktop` entry on Linux.
 
+### Removed
+
+- The prebuilt release for macOS on Intel (`macos-x86_64`). On an Intel Mac,
+  the installer and `koopagit update` build KoopaGit from source. The
+  releases already published keep their Intel archives.
+
 ## [0.2.0] - 2026-12-14
 
 ### Changed
