@@ -1295,9 +1295,10 @@ install_linux_programs() {
 
 # A path for a desktop entry's quoted Exec argument: `"`, `` ` ``, `$` and `\`
 # get a backslash, as the desktop entry specification asks, and each `\` is
-# then written as `\\`, because the value is a string with its own escapes.
+# then written as `\\`, because the value is a string with its own escapes. A
+# `%` is written as `%%`, so that it is not read as a field code such as `%f`.
 desktop_exec_path() {
-    printf '%s' "$1" | sed -e 's/[\\"`$]/\\&/g' -e 's/\\/\\\\/g'
+    printf '%s' "$1" | sed -e 's/[\\"`$]/\\&/g' -e 's/\\/\\\\/g' -e 's/%/%%/g'
 }
 
 # The app launcher entry that opens the landing page, and its icon.

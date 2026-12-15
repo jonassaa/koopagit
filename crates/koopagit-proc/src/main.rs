@@ -381,6 +381,11 @@ fn records_recent(needs: Needs) -> bool {
 /// Puts `repo` first in the recent list and saves it. A failed save is
 /// reported on stderr and never stops the dialog.
 fn record_recent(settings: &mut Settings, repo: &Path) {
+    // Another launcher may have recorded since `settings` was loaded.
+    if let Err(e) = settings.reload_prefix(koopagit_core::recent::KEY) {
+        eprintln!("koopagit: could not read the recent repositories: {e}");
+        return;
+    }
     if koopagit_core::recent::record(settings, repo)
         && let Err(e) = settings.save()
     {
@@ -798,10 +803,31 @@ mod tests {
             koopagit_core::recent::list(&stored),
             [PathBuf::from("/repo")]
         );
-        // Already first: the file is not written again.
-        std::fs::remove_file(&path).unwrap();
+        // Already first: the file is not written again. A save would add the
+        // header line this hand-written copy leaves out.
+        let by_hand = "History\\RecentRepositories\\path0 = /repo\n";
+        std::fs::write(&path, by_hand).unwrap();
         record_recent(&mut settings, Path::new("/repo"));
-        assert!(!path.exists());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), by_hand);
+    }
+
+    #[test]
+    fn recording_keeps_what_another_launcher_recorded_meanwhile() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("s.ini");
+        record_recent(&mut Settings::load(&path).unwrap(), Path::new("/a"));
+        let mut stale = Settings::load(&path).unwrap();
+        record_recent(&mut Settings::load(&path).unwrap(), Path::new("/z"));
+        record_recent(&mut stale, Path::new("/b"));
+        let stored = Settings::load(&path).unwrap();
+        assert_eq!(
+            koopagit_core::recent::list(&stored),
+            [
+                PathBuf::from("/b"),
+                PathBuf::from("/z"),
+                PathBuf::from("/a")
+            ]
+        );
     }
 
     #[test]

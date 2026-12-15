@@ -23,12 +23,13 @@ pub fn record(settings: &mut Settings, repo: &Path) -> bool {
     let Some(repo) = repo.to_str().filter(|r| !r.is_empty()) else {
         return false;
     };
+    let repo = without_verbatim(repo);
     let mut list = items(settings);
-    if list.first().map(String::as_str) == Some(repo) {
+    if list.first() == Some(&repo) {
         return false;
     }
-    list.retain(|i| i != repo);
-    list.insert(0, repo.to_owned());
+    list.retain(|i| *i != repo);
+    list.insert(0, repo);
     list.truncate(MAX);
     settings.set_history(KEY, NAME, &list);
     true
@@ -59,6 +60,18 @@ pub fn prune(settings: &mut Settings, exists: impl Fn(&Path) -> bool) -> bool {
     }
     settings.set_history(KEY, NAME, &list);
     true
+}
+
+/// `path` without the `\\?\` prefix that `canonicalize` gives on Windows and
+/// people do not write: `\\?\C:\r` is `C:\r`, and `\\?\UNC\s\r` is `\\s\r`.
+fn without_verbatim(path: &str) -> String {
+    if let Some(rest) = path.strip_prefix(r"\\?\UNC\") {
+        return format!(r"\\{rest}");
+    }
+    match path.strip_prefix(r"\\?\") {
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => rest.to_owned(),
+        _ => path.to_owned(),
+    }
 }
 
 /// The stored paths as strings, most recent first, without empty values or
@@ -133,6 +146,17 @@ mod tests {
         assert!(!record(&mut s, bad));
         assert!(list(&s).is_empty());
         assert_eq!(s.count_prefix(KEY), 0);
+    }
+
+    #[test]
+    fn record_stores_windows_paths_without_the_verbatim_prefix() {
+        let mut s = Settings::default();
+        assert!(record(&mut s, Path::new(r"\\?\C:\src\r")));
+        assert!(record(&mut s, Path::new(r"\\?\UNC\server\share\r")));
+        assert_eq!(s.history(KEY, NAME), [r"\\server\share\r", r"C:\src\r"]);
+        // The same folder recorded again is not a second entry.
+        assert!(record(&mut s, Path::new(r"C:\src\r")));
+        assert_eq!(s.history(KEY, NAME), [r"C:\src\r", r"\\server\share\r"]);
     }
 
     #[test]

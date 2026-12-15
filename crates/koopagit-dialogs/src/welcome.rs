@@ -37,6 +37,17 @@ impl State {
         }
     }
 
+    /// Takes `path` out of the list as it is on disk now, since a launcher
+    /// may have recorded a repository while the page was open, and saves it.
+    fn remove(&mut self, path: &Path) {
+        if let Err(e) = self.settings.reload_prefix(recent::KEY) {
+            eprintln!("koopagit: could not read the recent repositories: {e}");
+        }
+        if recent::remove(&mut self.settings, path) {
+            self.save();
+        }
+    }
+
     /// Reads the list again and shows it.
     fn show(&mut self, dlg: &WelcomeDialog) {
         self.paths = recent::list(&self.settings);
@@ -91,9 +102,7 @@ pub fn run(mut settings: Settings) -> DialogResult<i32> {
                 return;
             }
             // The folder went away while the page was open.
-            if recent::remove(&mut st.settings, &path) {
-                st.save();
-            }
+            st.remove(&path);
             st.show(&dlg);
             let text = format!("The folder {} no longer exists.", path.display());
             msgbox::ask_async("KoopaGit", &text, &["OK"], |_| {});
@@ -111,9 +120,7 @@ pub fn run(mut settings: Settings) -> DialogResult<i32> {
             else {
                 return;
             };
-            if recent::remove(&mut st.settings, &path) {
-                st.save();
-            }
+            st.remove(&path);
             st.show(&dlg);
         });
     }
