@@ -33,6 +33,7 @@ pub mod mergeview;
 pub mod misccmds;
 pub mod process;
 pub mod rebase;
+pub mod recent;
 pub mod remote;
 pub mod repo;
 pub mod settings;

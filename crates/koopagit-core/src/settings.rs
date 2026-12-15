@@ -231,6 +231,17 @@ impl Settings {
             .collect()
     }
 
+    /// Replaces a whole history list with `items`, first item at index 0.
+    pub fn set_history(&mut self, key: &str, name: &str, items: &[String]) {
+        let old = (0..).take_while(|i| self.values.contains_key(&format!("{key}\\{name}{i}")));
+        for i in old.collect::<Vec<_>>() {
+            self.values.remove(&format!("{key}\\{name}{i}"));
+        }
+        for (i, v) in items.iter().enumerate() {
+            self.values.insert(format!("{key}\\{name}{i}"), v.clone());
+        }
+    }
+
     /// Puts `item` at the front of a history list, keeping at most `max` items.
     pub fn push_history(&mut self, key: &str, name: &str, item: &str, max: usize) {
         if item.is_empty() {
@@ -240,13 +251,7 @@ impl Settings {
         list.retain(|i| i != item);
         list.insert(0, item.to_owned());
         list.truncate(max);
-        let old = (0..).take_while(|i| self.values.contains_key(&format!("{key}\\{name}{i}")));
-        for i in old.collect::<Vec<_>>() {
-            self.values.remove(&format!("{key}\\{name}{i}"));
-        }
-        for (i, v) in list.into_iter().enumerate() {
-            self.values.insert(format!("{key}\\{name}{i}"), v);
-        }
+        self.set_history(key, name, &list);
     }
 }
 
@@ -621,6 +626,20 @@ mod tests {
         s.remove_prefix("History");
         assert!(s.history(r"History\commit", "logmsgs").is_empty());
         assert_eq!(workdir_key(Path::new(r"C:\src\r")), r"C_\src\r");
+    }
+
+    #[test]
+    fn set_history_replaces_a_longer_list_without_stale_keys() {
+        let mut s = Settings::default();
+        let long: Vec<String> = ["a", "b", "c"].map(String::from).to_vec();
+        s.set_history("K", "n", &long);
+        assert_eq!(s.history("K", "n"), long);
+        s.set_history("K", "n", &["z".to_owned()]);
+        assert_eq!(s.history("K", "n"), ["z"]);
+        assert_eq!((s.get(r"K\n1"), s.get(r"K\n2")), (None, None));
+        s.set_history("K", "n", &[]);
+        assert!(s.history("K", "n").is_empty());
+        assert_eq!(s.count_prefix("K"), 0);
     }
 
     #[test]
