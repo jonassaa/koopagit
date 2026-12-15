@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Preview: Log window with repository tabs (KoopaGit, Light theme)</title>
+<style>
+  /* Theme tokens from crates/koopagit-ui/ui/theme.slint, modern Light (style 1). */
+  :root {
+    --window-bg: #f3f4f7;
+    --surface: #ffffff;
+    --border: #dfe2e8;
+    --border-strong: #c9ced8;
+    --panel-radius: 8px;
+    --control-radius: 6px;
+    --header-height: 28px;
+    --row-height: 26px;
+    --row-inset: 4px;
+    --row-radius: 5px;
+    --selection: #3a5ccc2e;
+    --hover: #1d21290a;
+    --accent: #3a5ccc;
+    --muted: #6b7383;
+    --fg: #1d2129;
+    --chip-height: 18px;
+    --chip-radius: 9px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px; background: #c9ccd3;
+    font: 13px/1.3 -apple-system, "Segoe UI", system-ui, sans-serif; color: var(--fg);
+  }
+  .window {
+    width: 1040px; margin: 0 auto; background: var(--window-bg);
+    border-radius: 10px; box-shadow: 0 12px 40px #0004; overflow: hidden;
+  }
+  .titlebar {
+    height: 32px; display: flex; align-items: center; justify-content: center;
+    background: #e7e9ee; border-bottom: 1px solid var(--border); color: #444; font-size: 12px;
+    position: relative;
+  }
+  .lights { position: absolute; left: 12px; display: flex; gap: 8px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+  .content { padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 6px; }
+
+  /* The new tab row. */
+  .tabrow {
+    display: flex; align-items: flex-end; gap: 2px;
+    border-bottom: 1px solid var(--border); margin: 0 -10px; padding: 0 10px;
+  }
+  .tab {
+    display: flex; align-items: center; gap: 6px;
+    min-width: 100px; max-width: 220px; height: 30px; padding: 0 6px 0 12px;
+    border: 1px solid transparent; border-bottom: none;
+    border-radius: var(--panel-radius) var(--panel-radius) 0 0;
+    color: var(--muted); position: relative; top: 1px;
+  }
+  .tab .label { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tab.hover { background: var(--hover); }
+  .tab.selected {
+    background: var(--surface); border-color: var(--border); color: var(--fg); font-weight: 500;
+  }
+  .x {
+    width: 18px; height: 18px; border-radius: 4px; display: grid; place-items: center;
+    font-size: 14px; line-height: 1; color: var(--muted);
+  }
+  .x.hover { background: var(--hover); color: var(--fg); }
+  .plus {
+    width: 28px; height: 26px; margin: 0 0 3px 4px; border-radius: var(--control-radius);
+    display: grid; place-items: center; font-size: 17px; color: var(--muted);
+  }
+  .note {
+    font-size: 11px; color: var(--muted); margin-left: auto; align-self: center; padding-bottom: 2px;
+  }
+
+  /* Existing rows of the Log. */
+  .row { display: flex; align-items: center; gap: 6px; }
+  .stretch { flex: 1; }
+  .ref { color: var(--accent); font-weight: 600; }
+  .edit {
+    height: 26px; border: 1px solid var(--border-strong); border-radius: var(--control-radius);
+    background: var(--surface); padding: 0 8px; display: flex; align-items: center; color: var(--muted);
+    white-space: nowrap; overflow: hidden;
+  }
+  .btn {
+    height: 26px; padding: 0 12px; border: 1px solid var(--border-strong);
+    border-radius: var(--control-radius); background: var(--surface);
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.on { background: var(--selection); }
+  .panel {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--panel-radius);
+    overflow: hidden;
+  }
+  .header, .lrow {
+    display: grid; grid-template-columns: 52px 1fr 150px 150px; align-items: center;
+    padding: 0 calc(6px + var(--row-inset));
+  }
+  .header { height: var(--header-height); color: var(--muted); font-weight: 500; border-bottom: 1px solid var(--border); }
+  .lrow { height: var(--row-height); margin: 0 var(--row-inset); border-radius: var(--row-radius); padding: 0 6px; }
+  .lrow.sel { background: var(--selection); }
+  .lrow .muted { color: var(--muted); }
+  .graph { position: relative; height: 100%; }
+  .graph::before { content: ""; position: absolute; left: 8px; top: 0; bottom: 0; width: 2px; background: #3a5ccc; }
+  .graph .dot {
+    position: absolute; left: 4px; top: 50%; width: 10px; height: 10px; margin-top: -5px;
+    border-radius: 50%; background: #3a5ccc; border: 2px solid var(--surface);
+  }
+  .graph .dot.ring { background: var(--surface); border-color: #3a5ccc; }
+  .chip {
+    display: inline-flex; align-items: center; height: var(--chip-height); padding: 0 7px;
+    border-radius: var(--chip-radius); font-size: 11px; margin-right: 6px; border: 1px solid transparent;
+  }
+  .chip.cur { background: #e0661b; color: #fff; }
+  .chip.remote { background: #c997001f; color: #8a6800; border-color: #c9970059; }
+  .chip.tag { background: #2b93481f; color: #22743a; border-color: #2b934859; }
+  .split { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .msg { padding: 8px 10px; height: 92px; font-family: "Cascadia Code", Menlo, monospace; font-size: 12px; white-space: pre; }
+  .diff { padding: 8px 10px; height: 92px; font-family: Menlo, monospace; font-size: 12px; }
+  .add { background: #2b934824; } .del { background: #c4314b1f; }
+  .status { color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="window">
+  <div class="titlebar">
+    <span class="lights"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></span>
+    /Users/me/src/koopagit - Log Messages - KoopaGit
+  </div>
+  <div class="content">
+
+    <!-- New: the tab row, always shown, above the ref label row. -->
+    <div class="tabrow">
+      <div class="tab selected"><span class="label">koopagit</span><span class="x">×</span></div>
+      <div class="tab hover"><span class="label">website</span><span class="x hover">×</span></div>
+      <div class="tab"><span class="label">koopagit: crates/koopagit-core</span><span class="x">×</span></div>
+      <div class="tab"><span class="label">infra.git</span><span class="x">×</span></div>
+      <div class="plus" title="Open Repository">+</div>
+    </div>
+
+    <!-- Unchanged: ref label, dates and filter. -->
+    <div class="row">
+      <span class="ref">main</span>
+      <span>From:</span><span class="edit" style="width:110px">2025-12-15</span>
+      <span>To:</span><span class="edit" style="width:110px">2026-12-15</span>
+      <span class="stretch"></span>
+      <span class="edit" style="width:300px">Filter by Subject, Messages, Authors, SHA-1, Refname, </span>
+      <span class="btn" style="width:28px;padding:0">▾</span>
+    </div>
+
+    <!-- Unchanged: the Jump row with Fetch, Pull and Push (#175). -->
+    <div class="row">
+      <span>Jump:</span><span class="edit" style="width:140px">text</span>
+      <span class="edit" style="width:150px;color:var(--fg)">Message ▾</span>
+      <span class="btn" style="width:32px;padding:0">▲</span><span class="btn" style="width:32px;padding:0">▼</span>
+      <span class="stretch"></span>
+      <span class="btn">Fetch...</span><span class="btn">Pull...</span><span class="btn">Push...</span>
+    </div>
+
+    <div class="panel">
+      <div class="header"><span>Graph</span><span>Message</span><span>Author</span><span>Date</span></div>
+      <div class="lrow"><span class="graph"><span class="dot ring"></span></span><span class="muted">Working tree changes</span><span></span><span></span></div>
+      <div class="lrow sel"><span class="graph"><span class="dot"></span></span><span><span class="chip cur">main</span><span class="chip remote">origin/main</span>Merge pull request #180 from breeze/175-log-window-fetch-pull-and-push-buttons</span><span>Jonas</span><span>2026-12-15 10:42</span></div>
+      <div class="lrow"><span class="graph"><span class="dot"></span></span><span>feat(log): Fetch, Pull and Push buttons in the Jump row (#175)</span><span>Jonas</span><span>2026-12-15 10:31</span></div>
+      <div class="lrow"><span class="graph"><span class="dot"></span></span><span>docs(plan): Log window: Fetch, Pull and Push buttons (#175)</span><span>Jonas</span><span>2026-12-15 09:58</span></div>
+      <div class="lrow"><span class="graph"><span class="dot"></span></span><span><span class="chip tag">v0.2.0</span>Merge pull request #179 from breeze/176-launcher-koopagit-without-arguments</span><span>Jonas</span><span>2026-12-14 17:20</span></div>
+      <div class="lrow"><span class="graph"><span class="dot"></span></span><span>feat(proc): koopagit without arguments opens the Log (#176)</span><span>Jonas</span><span>2026-12-14 16:55</span></div>
+    </div>
+
+    <div class="split">
+      <div class="panel msg">Merge pull request #180 from jonassaa/breeze/175-log-window-fetch-pull-and-push-buttons
+
+Log window: Fetch, Pull and Push buttons</div>
+      <div class="panel diff">
+        <div>@@ -465,6 +465,10 @@</div>
+        <div class="del">-                Rectangle { horizontal-stretch: 1; }</div>
+        <div class="add">+                Rectangle { horizontal-stretch: 1; }</div>
+        <div class="add">+                Button { text: "Fetch..."; }</div>
+      </div>
+    </div>
+
+    <div class="row">
+      <span class="status">Showing 412 revision(s), from revision 1a2b3c4 to revision 9f8e7d6 - 1 revision(s) selected</span>
+    </div>
+    <div class="row">
+      <label><input type="checkbox"> Show Whole Project</label>
+      <label><input type="checkbox"> All Branches</label>
+      <span class="stretch"></span>
+      <span class="btn">Refresh</span><span class="btn">Statistics</span><span class="btn">Walk Behavior</span>
+      <span class="btn">View</span><span class="btn on">Diff</span><span class="btn primary">OK</span>
+    </div>
+  </div>
+</div>
+</body>
+</html>
