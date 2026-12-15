@@ -7,11 +7,15 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
-# The crate has no tests, and its generated code is 47 MB. Skip the second
-# compile as a unit-test harness.
+# The crate has no tests or benchmarks, and its generated code is about 60 MB.
+# Skip every extra compile as a test or bench harness. `bench = false` matters
+# for `cargo clippy --all-targets`: without it, `--benches` checks the library
+# a second time in test mode, in parallel with the first, and each check takes
+# over 7 GB of memory.
 [lib]
 test = false
 doctest = false
+bench = false
 
 # Slint debug info lets the tests' ElementHandle queries find elements. Off in
 # shipped binaries; koopagit-dialogs turns it on as a dev-dependency feature.
