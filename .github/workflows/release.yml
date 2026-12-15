@@ -62,10 +62,6 @@ jobs:
           - platform: macos-arm64
             os: macos-latest
             target: aarch64-apple-darwin
-          # Cross-compiled on the arm64 runner: GitHub is retiring its Intel macOS runners.
-          - platform: macos-x86_64
-            os: macos-latest
-            target: x86_64-apple-darwin
           # glibc 2.35: the programs run on Ubuntu 22.04+, Debian 12+ and newer.
           - platform: linux-x86_64
             os: ubuntu-22.04

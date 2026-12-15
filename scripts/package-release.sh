@@ -6,13 +6,12 @@
 #
 #   scripts/package-release.sh <platform> [<output folder>]   (default: target/dist)
 #
-# <platform> is windows-x64, macos-arm64, macos-x86_64 or linux-x86_64. Each is
-# built on its own system (macos-x86_64 on any Mac); on Windows the script runs
-# under Git Bash.
+# <platform> is windows-x64, macos-arm64 or linux-x86_64. Each is built on its
+# own system; on Windows the script runs under Git Bash.
 set -eu
 
 usage() {
-    echo "usage: $0 windows-x64|macos-arm64|macos-x86_64|linux-x86_64 [<output folder>]" >&2
+    echo "usage: $0 windows-x64|macos-arm64|linux-x86_64 [<output folder>]" >&2
     exit 2
 }
 
@@ -26,7 +25,6 @@ name=koopagit-$version-$platform
 case $platform in
     windows-x64) triple=x86_64-pc-windows-msvc ext=zip ;;
     macos-arm64) triple=aarch64-apple-darwin ext=tar.gz ;;
-    macos-x86_64) triple=x86_64-apple-darwin ext=tar.gz ;;
     linux-x86_64) triple=x86_64-unknown-linux-gnu ext=tar.gz ;;
     *) usage ;;
 esac
