@@ -10,6 +10,8 @@ launcher) shows a landing page that lists recent repositories and opens one's Lo
 - The Classic theme's `Theme.hover` is `transparent`, so a row drawn with it shows no hover in
   Classic. Point 3 asks for a highlight while the pointer is over an entry. The landing page uses
   `Theme.hover` in the modern themes and `Theme.highlight` in Classic.
+- The spec names the window's close callback `close()`. In Slint that shadows the window's
+  built-in `close` function and the build warns, so the callback is `close-window()`.
 - Otherwise the tree matches the spec's "What is there today": `effective_args` takes one
   closure, `Settings::push_history` is the only history writer, `install.ps1` has two shortcuts,
   `install.sh` writes no desktop entry, and the host shows `showHelp()` on a normal launch.

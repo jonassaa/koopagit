@@ -378,6 +378,7 @@ with either of these syntaxes:
 
 ```sh
 koopagit                              # the log of the repository you are in
+koopagit welcome                      # recent repositories
 koopagit log                          # conventional subcommands
 koopagit commit src/main.rs
 koopagit help log                     # a command's options
@@ -394,6 +395,11 @@ the error in the terminal.
 
 The `koopagit` command is `koopagit-proc`, under whatever name you installed
 it.
+
+Opening KoopaGit from Applications on macOS, the Start menu on Windows or the
+app launcher on Linux shows recent repositories. Click one to open its log, or
+press "Open repository..." to pick a folder. Every repository you open in
+KoopaGit is added to the list.
 
 ### Open clone links (tgit://)
 
