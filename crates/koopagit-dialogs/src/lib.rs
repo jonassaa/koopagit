@@ -153,6 +153,13 @@ pub fn window_title(path: &Path, dialog: &str) -> String {
     }
 }
 
+/// [`window_title`] with the `DialogTitles` mode measured from `root`, the
+/// repository the dialog shows, instead of the launcher's (the Log's tabs).
+pub fn window_title_in(root: &Path, path: &Path, dialog: &str) -> String {
+    let mode = TITLE_MODE.get().map_or(0, |(mode, _)| *mode);
+    title_with_mode(path, dialog, mode, Some(root))
+}
+
 fn title_with_mode(path: &Path, dialog: &str, mode: u32, root: Option<&Path>) -> String {
     // The work tree is canonical; a path given through a link is not. Only a
     // canonical form under the work tree is used; any other path stays as given.
@@ -301,6 +308,16 @@ mod tests {
                 format!("{} - Commit - KoopaGit", other_link.display())
             );
         }
+    }
+
+    #[test]
+    fn a_title_in_a_repository_measures_from_that_root() {
+        let root = Path::new("/home/me/other");
+        // Without `DialogTitles`, the full path; the root changes nothing.
+        assert_eq!(
+            window_title_in(root, &root.join("src"), "Log Messages"),
+            format!("{} - Log Messages - KoopaGit", root.join("src").display())
+        );
     }
 
     #[test]

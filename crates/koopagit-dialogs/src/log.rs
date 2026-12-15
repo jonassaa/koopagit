@@ -40,14 +40,15 @@ use crate::logactions::{
     self, LogActions, fetch_invocation, full_refs, is_wc, pull_invocation, push_invocation,
 };
 use crate::logcolumns::{Availability, ColumnState, LogColumn, Upstreams, message_cell, ref_chips};
+use crate::logtabs::{self, LogTab};
 use crate::logtools::{self, JUMP_TYPES, RefMode};
 use crate::menus::{Menu, MenuCache, to_model};
 use crate::selection::{Mods, Selection};
 use crate::worker::{Emit, LatestWorker};
 use crate::{
     ColumnChoice, Context, DialogResult, DiffPane, FileListBridge, GraphPath, LogColumnView,
-    LogDialog, LogRow, MenuBlock, RefChip, StatRow, StatisticsDialog, keep_alive, spawn_launcher,
-    spawn_launcher_then,
+    LogDialog, LogRow, LogTabView, MenuBlock, RefChip, StatRow, StatisticsDialog, keep_alive,
+    spawn_launcher, spawn_launcher_then,
 };
 
 /// Lane width: three quarters of the Classic row height, as upstream's `DrawGraph`.
@@ -1639,6 +1640,167 @@ type WeakRefresh = Rc<RefCell<Option<Weak<dyn Fn()>>>>;
 /// Saves the Log's settings once its window has closed.
 pub type Finish = Box<dyn FnOnce(&LogDialog)>;
 
+/// The Log window, as long as the tab that holds this is bound to it. Every
+/// deferred callback of a tab (worker results, background jobs, timers,
+/// launched dialogs) reaches the window through this, so nothing of a tab
+/// a person left changes the window.
+#[derive(Clone)]
+struct TabWeak {
+    weak: slint::Weak<LogDialog>,
+    live: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl TabWeak {
+    fn upgrade(&self) -> Option<LogDialog> {
+        if self.live.load(std::sync::atomic::Ordering::Relaxed) {
+            self.weak.upgrade()
+        } else {
+            None
+        }
+    }
+}
+
+/// What a tab keeps when a person leaves it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct KeptView {
+    /// The filter text.
+    pub filter: String,
+    /// The current commit's id; empty for the working-tree row.
+    pub commit: Option<String>,
+}
+
+/// One tab bound to the Log window: what it started, and its settings to
+/// save when it is unbound.
+struct Binding {
+    live: Arc<std::sync::atomic::AtomicBool>,
+    finish: Option<Finish>,
+    state: Rc<RefCell<State>>,
+    /// The rows model, which the list can hold until it draws again.
+    rows: Rc<LogRows>,
+}
+
+impl Binding {
+    /// The filter text and current commit to keep for the tab.
+    fn view(&self, dlg: &LogDialog) -> KeptView {
+        let st = self.state.borrow();
+        KeptView {
+            filter: dlg.get_filter_text().to_string(),
+            commit: st
+                .sel
+                .current()
+                .and_then(|r| st.entry(r))
+                .map(|e| e.id.clone()),
+        }
+    }
+
+    /// Ends the tab: nothing it started reaches the window any more, and
+    /// its settings are saved.
+    fn unbind(mut self, dlg: &LogDialog) {
+        self.live.store(false, std::sync::atomic::Ordering::Relaxed);
+        // The Actions marks' worker ends now, not when the list lets go of
+        // the old rows.
+        self.rows.submit_marks.borrow_mut().take();
+        if let Some(finish) = self.finish.take() {
+            finish(dlg);
+        }
+    }
+
+    /// The closure that saves the settings, for a window that is never
+    /// rebound.
+    fn into_finish(mut self) -> Finish {
+        self.finish.take().unwrap_or_else(|| Box::new(|_| {}))
+    }
+}
+
+/// Puts every property a tab sets back as a new window has it, so nothing
+/// of the tab a person left stays on screen. The window's own properties
+/// (divider positions, Diff column, the tab row) stay.
+fn reset_tab_properties(d: &LogDialog) -> DialogResult {
+    let f = LogDialog::new()?;
+    d.set_files_columns(f.get_files_columns());
+    d.set_files_chooser(f.get_files_chooser());
+    d.set_dialog_title(f.get_dialog_title());
+    d.set_ref_label(f.get_ref_label());
+    d.set_filter_text(f.get_filter_text());
+    d.set_filter_subject(f.get_filter_subject());
+    d.set_filter_messages(f.get_filter_messages());
+    d.set_filter_paths(f.get_filter_paths());
+    d.set_filter_authors(f.get_filter_authors());
+    d.set_filter_emails(f.get_filter_emails());
+    d.set_filter_sha(f.get_filter_sha());
+    d.set_filter_refs(f.get_filter_refs());
+    d.set_filter_tag_info(f.get_filter_tag_info());
+    d.set_filter_notes(f.get_filter_notes());
+    d.set_filter_regex(f.get_filter_regex());
+    d.set_filter_case(f.get_filter_case());
+    d.set_filter_error(f.get_filter_error());
+    d.set_rows(f.get_rows());
+    d.set_current_row(f.get_current_row());
+    d.set_details(f.get_details());
+    d.set_labels_right(f.get_labels_right());
+    d.set_hide_unrelated(f.get_hide_unrelated());
+    d.set_gray_unrelated(f.get_gray_unrelated());
+    d.set_show_unversioned(f.get_show_unversioned());
+    d.set_show_gravatar(f.get_show_gravatar());
+    d.set_gravatar(f.get_gravatar());
+    d.set_files(f.get_files());
+    d.set_files_current(f.get_files_current());
+    d.set_files_note(f.get_files_note());
+    d.set_info_text(f.get_info_text());
+    d.set_whole_project(f.get_whole_project());
+    d.set_whole_project_enabled(f.get_whole_project_enabled());
+    d.set_all_branches_state(f.get_all_branches_state());
+    d.set_first_parent(f.get_first_parent());
+    d.set_no_merges(f.get_no_merges());
+    d.set_follow_renames(f.get_follow_renames());
+    d.set_follow_enabled(f.get_follow_enabled());
+    d.set_full_history(f.get_full_history());
+    d.set_compressed_graph(f.get_compressed_graph());
+    d.set_labeled_only(f.get_labeled_only());
+    d.set_columns(f.get_columns());
+    d.set_column_choices(f.get_column_choices());
+    d.set_message_shown(f.get_message_shown());
+    d.set_show_tags(f.get_show_tags());
+    d.set_show_local_branches(f.get_show_local_branches());
+    d.set_show_remote_branches(f.get_show_remote_branches());
+    d.set_show_other_refs(f.get_show_other_refs());
+    d.set_date_from(f.get_date_from());
+    d.set_date_to(f.get_date_to());
+    d.set_jump_text(f.get_jump_text());
+    d.set_jump_type(f.get_jump_type());
+    d.set_jump_types(f.get_jump_types());
+    d.set_loading(f.get_loading());
+    d.set_statistics_progress(f.get_statistics_progress());
+    d.set_branch(f.get_branch());
+    d.set_notice_text(f.get_notice_text());
+    d.set_notice_buttons(f.get_notice_buttons());
+    d.set_notice_error(f.get_notice_error());
+    d.set_copy_text(f.get_copy_text());
+    d.set_graph_width(f.get_graph_width());
+    d.set_lane_colors_default(f.get_lane_colors_default());
+    d.set_pull_enabled(f.get_pull_enabled());
+    d.set_message_menu_enabled(f.get_message_menu_enabled());
+    let (g, fg) = (d.global::<DiffPane>(), f.global::<DiffPane>());
+    g.set_current(-1);
+    g.set_placeholder(fg.get_placeholder());
+    g.set_path_dir(fg.get_path_dir());
+    g.set_path_name(fg.get_path_name());
+    g.set_change_text(fg.get_change_text());
+    g.set_left_title(fg.get_left_title());
+    g.set_right_title(fg.get_right_title());
+    g.set_left_info(fg.get_left_info());
+    g.set_right_info(fg.get_right_info());
+    Ok(())
+}
+
+/// The window and its first tab: a Log that is not tabbed.
+fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
+    let dlg = LogDialog::new()?;
+    crate::window::apply_theme(&dlg);
+    let binding = bind(&dlg, ctx, None)?;
+    Ok((dlg, binding.into_finish()))
+}
+
 /// The Log's files as file-list items.
 fn log_file_items(files: &[StatusEntry]) -> Vec<Item> {
     files
@@ -1654,8 +1816,272 @@ fn log_file_items(files: &[StatusEntry]) -> Vec<Item> {
         .collect()
 }
 
+/// `/command:log`: the tabbed Log window, or the commit picker
+/// (`/outfile:`), which has no tabs.
 pub fn run(ctx: &mut Context) -> DialogResult<i32> {
-    let (dlg, finish) = build(ctx)?;
+    if ctx.invocation.has("outfile") {
+        let (dlg, finish) = build(ctx)?;
+        run_window(&dlg)?;
+        finish(&dlg);
+        return Ok(0);
+    }
+    let launched = LogTab::launched(ctx.repo.workdir(), &ctx.paths, ctx.invocation.clone());
+    let remembered = logtabs::read_remembered(&ctx.settings);
+    let (dlg, tabs) = open_tabs(remembered, launched, ctx.settings.clone())?;
+    if tabs.binding.borrow().is_some() {
+        run_window(&dlg)?;
+    }
+    tabs.finish();
+    Ok(0)
+}
+
+/// The tabs of a tabbed Log window, and the one bound to the window.
+struct Tabs {
+    dlg: slint::Weak<LogDialog>,
+    tabs: RefCell<Vec<LogTab>>,
+    selected: std::cell::Cell<usize>,
+    binding: RefCell<Option<Binding>>,
+    /// The settings the window opened with; a tab reads their file again.
+    settings: koopagit_core::settings::Settings,
+    /// Set once the window closes: no tab opens any more.
+    closing: std::cell::Cell<bool>,
+}
+
+impl Tabs {
+    /// The settings as their file has them now.
+    fn settings(&self) -> koopagit_core::settings::Settings {
+        self.settings
+            .path()
+            .and_then(|p| koopagit_core::settings::Settings::load(p).ok())
+            .unwrap_or_else(|| self.settings.clone())
+    }
+
+    fn show_row(&self, d: &LogDialog) {
+        let tabs: Vec<LogTabView> = self
+            .tabs
+            .borrow()
+            .iter()
+            .map(|t| LogTabView {
+                label: t.label().into(),
+            })
+            .collect();
+        d.set_tabs(ModelRc::new(VecModel::from(tabs)));
+        d.set_current_tab(self.selected.get() as i32);
+    }
+
+    /// Leaves the bound tab: it keeps its filter and current commit, and
+    /// its settings are saved.
+    fn leave(&self, d: &LogDialog) {
+        let Some(binding) = self.binding.borrow_mut().take() else {
+            return;
+        };
+        let view = binding.view(d);
+        if let Some(t) = self.tabs.borrow_mut().get_mut(self.selected.get()) {
+            t.filter = view.filter;
+            t.commit = view.commit;
+        }
+        binding.unbind(d);
+    }
+
+    /// Binds tab `i` to the window. A tab whose repository is gone closes.
+    fn enter(self: &Rc<Self>, d: &LogDialog, i: usize) {
+        self.selected.set(i);
+        self.show_row(d);
+        let Some(tab) = self.tabs.borrow().get(i).cloned() else {
+            return;
+        };
+        // A tab a person left before gets back what it kept.
+        let kept = (tab.commit.is_some() || !tab.filter.is_empty()).then(|| KeptView {
+            filter: tab.filter.clone(),
+            commit: tab.commit.clone(),
+        });
+        let bound = Repo::discover_including_bare(&tab.root)
+            .map_err(Into::into)
+            .and_then(|repo| {
+                let _ = std::env::set_current_dir(repo.workdir());
+                let mut ctx = Context {
+                    repo,
+                    settings: self.settings(),
+                    invocation: tab.invocation.clone(),
+                    paths: tab.paths.clone(),
+                };
+                bind(d, &mut ctx, kept.as_ref())
+            });
+        match bound {
+            Ok(binding) => *self.binding.borrow_mut() = Some(binding),
+            Err(_) => {
+                crate::msgbox::error("KoopaGit", "No valid git repository found.");
+                self.close(i);
+            }
+        }
+    }
+
+    /// Selects tab `i`, binding it to the window.
+    fn select(self: &Rc<Self>, i: usize) {
+        let Some(d) = self.dlg.upgrade() else { return };
+        if i >= self.tabs.borrow().len() {
+            return;
+        }
+        if i == self.selected.get() && self.binding.borrow().is_some() {
+            d.set_current_tab(i as i32);
+            return;
+        }
+        self.leave(&d);
+        self.enter(&d, i);
+    }
+
+    /// Selects the tab that shows what `tab` shows, or adds `tab` at the
+    /// end of the row and selects it. False once the window is closing.
+    fn open(self: &Rc<Self>, tab: LogTab) -> bool {
+        if self.closing.get() {
+            return false;
+        }
+        let found = logtabs::find(&self.tabs.borrow(), &tab);
+        let i = found.unwrap_or_else(|| {
+            let mut tabs = self.tabs.borrow_mut();
+            tabs.push(tab);
+            tabs.len() - 1
+        });
+        self.select(i);
+        true
+    }
+
+    /// Closes tab `i`; the last tab closes the window.
+    fn close(self: &Rc<Self>, i: usize) {
+        let Some(d) = self.dlg.upgrade() else { return };
+        let len = self.tabs.borrow().len();
+        if i >= len {
+            return;
+        }
+        let selected = self.selected.get();
+        if i == selected {
+            self.leave(&d);
+        }
+        self.tabs.borrow_mut().remove(i);
+        match logtabs::after_close(len, i, selected) {
+            None => {
+                self.selected.set(0);
+                self.show_row(&d);
+                let _ = d.hide();
+            }
+            Some(next) if i == selected => self.enter(&d, next),
+            Some(next) => {
+                self.selected.set(next);
+                self.show_row(&d);
+            }
+        }
+    }
+
+    /// `+`: a folder dialog, then a tab for the repository picked.
+    fn open_repository(self: &Rc<Self>) {
+        let start = self
+            .tabs
+            .borrow()
+            .get(self.selected.get())
+            .and_then(|t| t.root.parent().map(Path::to_owned));
+        let Some(folder) = crate::pick::folder("Open Repository", start.as_deref()) else {
+            return;
+        };
+        match Repo::discover_including_bare(&folder) {
+            Ok(repo) => {
+                self.open(LogTab::whole(repo.workdir()));
+            }
+            Err(_) => crate::msgbox::error("KoopaGit", "No valid git repository found."),
+        }
+    }
+
+    /// The window closed: the selected tab's settings are saved and the
+    /// open tabs remembered.
+    fn finish(&self) {
+        self.closing.set(true);
+        if let Some(d) = self.dlg.upgrade() {
+            self.leave(&d);
+        }
+        let mut settings = self.settings();
+        logtabs::write_remembered(&mut settings, &self.tabs.borrow());
+        let _ = settings.save();
+    }
+}
+
+/// A tabbed Log window: a tab for each `remembered` root that is still a
+/// repository, then `launched` (or the tab that matches it), selected.
+fn open_tabs(
+    remembered: Vec<PathBuf>,
+    launched: LogTab,
+    settings: koopagit_core::settings::Settings,
+) -> DialogResult<(LogDialog, Rc<Tabs>)> {
+    let dlg = LogDialog::new()?;
+    crate::window::apply_theme(&dlg);
+    dlg.set_tabs_visible(true);
+    let mut tabs = logtabs::restore(&remembered, |p| {
+        Repo::discover_including_bare(p)
+            .ok()
+            .map(|r| r.workdir().to_owned())
+    });
+    let selected = logtabs::find(&tabs, &launched).unwrap_or_else(|| {
+        tabs.push(launched);
+        tabs.len() - 1
+    });
+    let ctl = Rc::new(Tabs {
+        dlg: dlg.as_weak(),
+        tabs: RefCell::new(tabs),
+        selected: std::cell::Cell::new(selected),
+        binding: RefCell::default(),
+        settings,
+        closing: std::cell::Cell::default(),
+    });
+    {
+        let ctl = Rc::downgrade(&ctl);
+        dlg.on_tab_selected(move |i| {
+            if let (Some(ctl), Ok(i)) = (ctl.upgrade(), usize::try_from(i)) {
+                ctl.select(i);
+            }
+        });
+    }
+    {
+        let ctl = Rc::downgrade(&ctl);
+        dlg.on_tab_closed(move |i| {
+            if let (Some(ctl), Ok(i)) = (ctl.upgrade(), usize::try_from(i)) {
+                ctl.close(i);
+            }
+        });
+    }
+    {
+        let ctl = Rc::downgrade(&ctl);
+        dlg.on_open_repository(move || {
+            if let Some(ctl) = ctl.upgrade() {
+                ctl.open_repository();
+            }
+        });
+    }
+    ctl.enter(&dlg, selected);
+    Ok((dlg, ctl))
+}
+
+/// A tabbed Log for tests, without the channel between launches: the
+/// remembered tabs of `settings` and `roots`, then the last of `roots` as
+/// the launched tab. The closure does what closing the window does.
+#[doc(hidden)]
+pub fn open_tabs_for_test(
+    roots: Vec<PathBuf>,
+    settings: koopagit_core::settings::Settings,
+) -> DialogResult<(LogDialog, Box<dyn FnOnce()>)> {
+    let mut remembered = logtabs::read_remembered(&settings);
+    let mut roots = roots;
+    let last = roots.pop().ok_or("no repository")?;
+    remembered.extend(roots);
+    let repo = Repo::discover_including_bare(&last)?;
+    let launched = LogTab::launched(
+        repo.workdir(),
+        &[],
+        Invocation::new("log").with_paths([repo.workdir().to_owned()]),
+    );
+    let (dlg, tabs) = open_tabs(remembered, launched, settings)?;
+    Ok((dlg, Box::new(move || tabs.finish())))
+}
+
+/// Runs the Log window, remembering its size and divider positions.
+fn run_window(dlg: &LogDialog) -> DialogResult {
     let weak = dlg.as_weak();
     let length = |key: &'static str,
                   get: fn(&LogDialog) -> f32,
@@ -1701,9 +2127,8 @@ pub fn run(ctx: &mut Context) -> DialogResult<i32> {
             )
         },
     ];
-    crate::window::run_with(&dlg, crate::window::names::LOG, extras)?;
-    finish(&dlg);
-    Ok(0)
+    crate::window::run_with(dlg, crate::window::names::LOG, extras)?;
+    Ok(())
 }
 
 /// The Log for `workdir`, ready to show, for tests that drive it without `run`.
@@ -1852,9 +2277,15 @@ fn labels_of(d: &LogDialog) -> LabelFilter {
     }
 }
 
-fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
-    let dlg = LogDialog::new()?;
-    crate::window::apply_theme(&dlg);
+/// Ties the window `dlg` to the repository of `ctx`: a tab of the Log.
+/// `view` is what the tab kept when a person last left it.
+fn bind(dlg: &LogDialog, ctx: &mut Context, view: Option<&KeptView>) -> DialogResult<Binding> {
+    reset_tab_properties(dlg)?;
+    let live = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let tab = TabWeak {
+        weak: dlg.as_weak(),
+        live: live.clone(),
+    };
     let repo = &ctx.repo;
     let inv = ctx.invocation.clone();
     let workdir = repo.workdir().to_owned();
@@ -1902,7 +2333,7 @@ fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
         dlg.set_date_from(logtools::format_ymd(t).into());
     }
     let date_format = DateFormat::from_settings(&settings);
-    apply_log_font(&dlg, &settings);
+    apply_log_font(dlg, &settings);
     let details = Rc::new(Details {
         opts: DetailsOptions {
             asterisk: settings.bool("AsteriskLogPrefix", true),
@@ -1916,7 +2347,7 @@ fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
     let show_rev_no = settings.bool("ShowBranchRevisionNumber", false);
     let symbolize = settings.bool("SymbolizeRefNames", false);
     dlg.set_labels_right(settings.bool("DrawTagsBranchesOnRightSide", false));
-    apply_graph_settings(&dlg, &settings);
+    apply_graph_settings(dlg, &settings);
     let diff_by_double_click = settings.bool("DiffByDoubleClickInLog", false);
     let labels_key = |k: &str| format!(r"LogDialog\{k}\{wd_key}");
     dlg.set_show_tags(settings.bool(&labels_key("ShowTags"), true));
@@ -1941,7 +2372,7 @@ fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
             None => settings.dword("SelectedLogFilters", FilterFields::ALL_BITS),
         },
     );
-    set_filter_fields(&dlg, fields);
+    set_filter_fields(dlg, fields);
     let filter_other_bits = Rc::new(std::cell::Cell::new(fields.other_bits));
     dlg.set_jump_types(ModelRc::new(VecModel::from(
         JUMP_TYPES
@@ -1964,10 +2395,13 @@ fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
     } else {
         ctx.title_path()
     };
-    dlg.set_dialog_title(crate::window_title(&title_path, "Log Messages").into());
+    dlg.set_dialog_title(crate::window_title_in(&workdir, &title_path, "Log Messages").into());
 
     if let Some(text) = inv.get("findstring") {
         dlg.set_filter_text(text.into());
+    }
+    if let Some(v) = view {
+        dlg.set_filter_text(v.filter.as_str().into());
     }
 
     let bare = repo.is_bare();
@@ -2026,8 +2460,10 @@ fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
         history: VecDeque::new(),
         mode,
         repo_state: repo.state(),
-        // `/rev` may be any revision expression; select the commit it names.
-        highlight: inv.get("rev").and_then(|r| {
+        // The commit the tab kept, or `/rev`, which may be any revision
+        // expression: select the commit it names.
+        highlight: view.and_then(|v| v.commit.clone()).or_else(|| {
+            let r = inv.get("rev")?;
             repo.git()
                 .run([
                     "rev-parse",
@@ -2055,7 +2491,7 @@ fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
     )));
     let columns_model = Rc::new(VecModel::<LogColumnView>::default());
     dlg.set_columns(ModelRc::from(columns_model.clone()));
-    show_columns(&dlg, &columns.borrow(), &columns_model);
+    show_columns(dlg, &columns.borrow(), &columns_model);
     let marks: Rc<RefCell<Marks>> = Rc::default();
     let rows_model = Rc::new(LogRows {
         state: state.clone(),
@@ -2151,7 +2587,7 @@ fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
             1,
             &workdir,
             PopMask::LOG_DLG,
-            &crate::window_title(&workdir, "Log Messages"),
+            &crate::window_title_in(&workdir, &workdir, "Log Messages"),
         );
         env.has_wc = !bare;
         FileListMenu::new(
@@ -2281,8 +2717,8 @@ fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
 
     // The diff column: selections and files load on a worker thread; only
     // the newest request's results are applied.
-    let pane = DiffPaneModel::attach(&dlg);
-    crate::diffpane::setup_builtin(&dlg, &settings);
+    let pane = DiffPaneModel::attach(dlg);
+    crate::diffpane::setup_builtin(dlg, &settings);
     // Set while Rust selects the shown file, so that doesn't start a load.
     let selecting = Rc::new(std::cell::Cell::new(false));
     // Set from submitting a selection until its file list is shown: the
@@ -2291,7 +2727,7 @@ fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
     let pending = Rc::new(std::cell::Cell::new(false));
     let worker: Rc<LatestWorker<LogWork>> = {
         let state = state.clone();
-        let weak = dlg.as_weak();
+        let weak = tab.clone();
         let files_model = files_model.clone();
         let files_menu = files_menu.clone();
         let pane = pane.clone();
@@ -2481,7 +2917,7 @@ fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
         let selecting = selecting.clone();
         let pending = pending.clone();
         let files_refresh = files_refresh.clone();
-        let weak = dlg.as_weak();
+        let weak = tab.clone();
         Rc::new(move |current| {
             if selecting.get() {
                 return;
@@ -2563,7 +2999,7 @@ fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
             .unwrap_or(crate::gravatar::DEFAULT_URL)
             .to_owned();
         let md5 = settings.bool("GravatarUseMD5", false);
-        let weak = dlg.as_weak();
+        let weak = tab.clone();
         let picture_worker = Rc::new(LatestWorker::spawn(
             || (),
             move |_: &mut (), email: String, emit: &Emit<Option<SharedPixelBuffer<Rgba8Pixel>>>| {
@@ -2601,7 +3037,7 @@ fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
     {
         let state = state.clone();
         let gravatar = gravatar.clone();
-        let weak = dlg.as_weak();
+        let weak = tab.clone();
         dlg.on_gravatar_toggled(move || {
             let Some(d) = weak.upgrade() else { return };
             let st = state.borrow();
@@ -2618,7 +3054,7 @@ fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
         let state = state.clone();
         let files_model = files_model.clone();
         let rows_model = rows_model.clone();
-        let weak = dlg.as_weak();
+        let weak = tab.clone();
         let menu_cache = menu_cache.clone();
         let files_menu = files_menu.clone();
         let worker = worker.clone();
@@ -2730,7 +3166,7 @@ fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
     let install: Rc<Install> = {
         let state = state.clone();
         let rows_model = rows_model.clone();
-        let weak = dlg.as_weak();
+        let weak = tab.clone();
         let menu_cache = menu_cache.clone();
         let show_selection = show_selection.clone();
         Rc::new(move |load, visible, filtering, error| {
@@ -2779,13 +3215,22 @@ fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
                 After::SelectFirst => 0,
                 After::RestoreRow => {
                     let st = state.borrow();
-                    let target = st.highlight.clone().or(st.head.clone());
-                    target
-                        .and_then(|t| {
-                            st.visible.iter().position(|&i| {
-                                !st.entries[i].id.is_empty() && st.entries[i].id.starts_with(&t)
-                            })
+                    // An empty id is the working-tree row; a highlight that
+                    // is not listed falls back to HEAD.
+                    let find = |t: &String| {
+                        st.visible.iter().position(|&i| {
+                            let id = &st.entries[i].id;
+                            if t.is_empty() {
+                                id.is_empty()
+                            } else {
+                                !id.is_empty() && id.starts_with(t.as_str())
+                            }
                         })
+                    };
+                    st.highlight
+                        .as_ref()
+                        .and_then(find)
+                        .or_else(|| st.head.as_ref().and_then(find))
                         .unwrap_or(0)
                 }
             };
@@ -2813,7 +3258,7 @@ fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
     // the worker while the list keeps its rows.
     let request_filter: Rc<dyn Fn(After)> = {
         let state = state.clone();
-        let weak = dlg.as_weak();
+        let weak = tab.clone();
         let install = install.clone();
         let filter_worker = filter_worker.clone();
         let workdir = workdir.clone();
@@ -2870,7 +3315,7 @@ fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
     let history_worker: Rc<LatestWorker<HistoryReq>> = {
         let state = state.clone();
         let request_filter = request_filter.clone();
-        let weak = dlg.as_weak();
+        let weak = tab.clone();
         let marks = marks.clone();
         let columns = columns.clone();
         let columns_model = columns_model.clone();
@@ -2938,7 +3383,7 @@ fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
     // (Re)loads history on the history worker.
     let reload: Rc<dyn Fn()> = {
         let state = state.clone();
-        let weak = dlg.as_weak();
+        let weak = tab.clone();
         let setup = setup.clone();
         let files_menu = files_menu.clone();
         Rc::new(move || {
@@ -3009,7 +3454,7 @@ fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
         date: Some(date_format),
         reload: reload.clone(),
         find: {
-            let weak = dlg.as_weak();
+            let weak = tab.clone();
             Rc::new(move || {
                 if let Some(d) = weak.upgrade() {
                     d.invoke_focus_filter();
@@ -3017,7 +3462,7 @@ fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
             })
         },
         show_text: {
-            let weak = dlg.as_weak();
+            let weak = tab.clone();
             Rc::new(move |text: String| {
                 if let Some(d) = weak.upgrade() {
                     d.set_copy_text(text.into());
@@ -3038,7 +3483,7 @@ fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
     {
         let sync_button = |make: fn(&Path) -> Invocation| {
             let workdir = workdir.clone();
-            let weak = dlg.as_weak();
+            let weak = tab.clone();
             move || {
                 let weak = weak.clone();
                 spawn_launcher_then(&make(&workdir), move || {
@@ -3071,7 +3516,7 @@ fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
         // written when they change, as upstream's `OnClickedInfoIcon` does,
         // never while typing.
         let saved = std::cell::Cell::new((dlg.get_filter_regex(), dlg.get_filter_case()));
-        let weak = dlg.as_weak();
+        let weak = tab.clone();
         dlg.on_filter_edited(move || {
             let Some(d) = weak.upgrade() else { return };
             // Only the option that changed is written, so a `/findregex`
@@ -3119,7 +3564,7 @@ fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
             })
         };
         {
-            let weak = dlg.as_weak();
+            let weak = tab.clone();
             let other = filter_other_bits.clone();
             let save_fields = save_fields.clone();
             dlg.on_filter_field_clicked(move || {
@@ -3128,7 +3573,7 @@ fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
             });
         }
         {
-            let weak = dlg.as_weak();
+            let weak = tab.clone();
             let other = filter_other_bits.clone();
             let save_fields = save_fields.clone();
             dlg.on_filter_toggle_fields(move || {
@@ -3136,7 +3581,7 @@ fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
                 save_fields(&d, filter_fields(&d, other.get()).toggled());
             });
         }
-        let weak = dlg.as_weak();
+        let weak = tab.clone();
         dlg.on_filter_all_fields(move || {
             let Some(d) = weak.upgrade() else { return };
             save_fields(&d, FilterFields::from_bits(FilterFields::ALL_BITS));
@@ -3156,7 +3601,7 @@ fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
         let show_selection = show_selection.clone();
         let state = state.clone();
         let reload = reload.clone();
-        let weak = dlg.as_weak();
+        let weak = tab.clone();
         dlg.on_labels_changed(move || {
             let Some(d) = weak.upgrade() else { return };
             state.borrow_mut().labels = labels_of(&d);
@@ -3308,7 +3753,7 @@ fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
     {
         let state = state.clone();
         let show_selection = show_selection.clone();
-        let weak = dlg.as_weak();
+        let weak = tab.clone();
         let min_len = settings.dword("ShortHashLengthForHyperLinkInLogMessage", 7) as usize;
         dlg.on_paste_hash(move || {
             let Some(text) = crate::clipboard::text() else {
@@ -3345,7 +3790,7 @@ fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
         });
     }
     {
-        let weak = dlg.as_weak();
+        let weak = tab.clone();
         dlg.on_cancel(move || {
             if let Some(d) = weak.upgrade() {
                 let _ = d.hide();
@@ -3363,7 +3808,7 @@ fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
     {
         let ref_history = ref_history.clone();
         let workdir = workdir.clone();
-        let weak = dlg.as_weak();
+        let weak = tab.clone();
         dlg.on_ref_menu(move || {
             // `--follow` does not work with all branches (LogDlg.cpp:1386).
             let all_ok = !weak.upgrade().is_some_and(|d| d.get_follow_renames());
@@ -3405,7 +3850,7 @@ fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
     let apply_mode: Rc<dyn Fn(RefMode)> = {
         let state = state.clone();
         let reload = reload.clone();
-        let weak = dlg.as_weak();
+        let weak = tab.clone();
         let ref_history = ref_history.clone();
         let workdir = workdir.clone();
         let settings = RefCell::new(settings.clone());
@@ -3453,7 +3898,7 @@ fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
         let state = state.clone();
         let reload = reload.clone();
         let show_head = show_head.clone();
-        let weak = dlg.as_weak();
+        let weak = tab.clone();
         dlg.on_follow_renames_toggled(move || {
             let Some(d) = weak.upgrade() else { return };
             let all = matches!(
@@ -3471,7 +3916,7 @@ fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
     {
         let state = state.clone();
         let reload = reload.clone();
-        let weak = dlg.as_weak();
+        let weak = tab.clone();
         let settings = RefCell::new(settings.clone());
         let all_key = all_key.clone();
         dlg.on_all_branches_toggled(move |checked| {
@@ -3493,7 +3938,7 @@ fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
     // shown range, and show its log.
     let browse_refs: Rc<dyn Fn()> = {
         let state = state.clone();
-        let weak = dlg.as_weak();
+        let weak = tab.clone();
         let workdir = workdir.clone();
         Rc::new(move || {
             let initial = match &state.borrow().mode {
@@ -3559,7 +4004,7 @@ fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
         });
     }
     {
-        let weak = dlg.as_weak();
+        let weak = tab.clone();
         let reload = reload.clone();
         let workdir = workdir.clone();
         let scale = settings.dword(keys::NUMBER_OF_LOGS_SCALE, 0);
@@ -3610,7 +4055,7 @@ fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
     {
         let state = state.clone();
         let actions = actions.clone();
-        let weak = dlg.as_weak();
+        let weak = tab.clone();
         let details = details.clone();
         dlg.on_message_menu_action(move |id| {
             let Some(d) = weak.upgrade() else { return };
@@ -3635,7 +4080,7 @@ fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
     {
         let state = state.clone();
         let show_selection = show_selection.clone();
-        let weak = dlg.as_weak();
+        let weak = tab.clone();
         dlg.on_jump(move |up| {
             let Some(d) = weak.upgrade() else { return };
             let kind = d.get_jump_type().max(0) as usize;
@@ -3685,7 +4130,7 @@ fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
     // The question the notice bar asks, if any.
     let question: Rc<std::cell::Cell<Option<Question>>> = Rc::default();
     {
-        let weak = dlg.as_weak();
+        let weak = tab.clone();
         let question = question.clone();
         let columns = columns.clone();
         let columns_model = columns_model.clone();
@@ -3723,7 +4168,7 @@ fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
         });
     }
     {
-        let weak = dlg.as_weak();
+        let weak = tab.clone();
         let columns = columns.clone();
         dlg.on_column_drop(move |x, content| {
             let Some(d) = weak.upgrade() else { return -1 };
@@ -3741,7 +4186,7 @@ fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
         });
     }
     {
-        let weak = dlg.as_weak();
+        let weak = tab.clone();
         let columns = columns.clone();
         let columns_model = columns_model.clone();
         dlg.on_column_moved(move |from, gap| {
@@ -3755,7 +4200,7 @@ fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
         });
     }
     {
-        let weak = dlg.as_weak();
+        let weak = tab.clone();
         let columns = columns.clone();
         let columns_model = columns_model.clone();
         let rows_model = rows_model.clone();
@@ -3773,7 +4218,7 @@ fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
         });
     }
     {
-        let weak = dlg.as_weak();
+        let weak = tab.clone();
         let question = question.clone();
         dlg.on_reset_columns(move || {
             let Some(d) = weak.upgrade() else { return };
@@ -3791,7 +4236,7 @@ fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
     // the status line. Closing the Log drops the worker and its request.
     {
         let stats_worker: Rc<LatestWorker<StatsWork>> = {
-            let weak = dlg.as_weak();
+            let weak = tab.clone();
             let workdir = workdir.clone();
             Rc::new(LatestWorker::spawn(
                 || (),
@@ -3816,7 +4261,7 @@ fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
         };
         let state = state.clone();
         let workdir = workdir.clone();
-        let weak = dlg.as_weak();
+        let weak = tab.clone();
         dlg.on_statistics(move || {
             let Some(d) = weak.upgrade() else { return };
             if !d.get_statistics_progress().is_empty() {
@@ -3842,7 +4287,7 @@ fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
         });
     }
     {
-        let weak = dlg.as_weak();
+        let weak = tab.clone();
         // `/outfile:<file>`: the dialog is a commit picker; OK writes the
         // selected commit's SHA-1 to the file (`LogCommand.cpp`).
         let outfile = ctx.invocation.get_path("outfile");
@@ -3900,7 +4345,12 @@ fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
         columns.borrow().write(&mut settings);
         let _ = settings.save();
     });
-    Ok((dlg, finish))
+    Ok(Binding {
+        live,
+        finish: Some(finish),
+        state,
+        rows: rows_model,
+    })
 }
 
 /// Builds the menu input for the current selection.
