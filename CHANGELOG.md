@@ -7,8 +7,21 @@ and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-15
+
 ### Added
 
+- The Log window has tabs, one repository per tab. `×` closes a tab and `+`
+  opens another repository. Running `koopagit log` or Show Log while a Log
+  window is open adds a tab to that window, or selects the matching one,
+  instead of opening a second window. Each tab keeps its filter text and
+  selected commit, and the next Log window reopens the tabs open when the
+  last one closed.
+- The Log window has **Fetch...**, **Pull...** and **Push...** buttons in the
+  Jump row. Each opens its dialog for the Log's repository, and the Log
+  reloads when that dialog closes.
+- `koopagit` without arguments, inside a git repository, opens that
+  repository's Log, as `koopagit log` does.
 - Opening KoopaGit from Applications on macOS, the Start menu on Windows or
   the app launcher on Linux opens a landing page. It lists the repositories
   opened in KoopaGit, most recent first, and a click opens one's Log.
@@ -83,6 +96,7 @@ is listed in `SHA256SUMS`.
   status), keeps a bounded status cache, sends folders and selections of any
   size on standard input, and clears a badge whose file no longer has one.
 
-[Unreleased]: https://github.com/jonassaa/koopagit/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/jonassaa/koopagit/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/jonassaa/koopagit/releases/tag/v0.3.0
 [0.2.0]: https://github.com/jonassaa/koopagit/releases/tag/v0.2.0
 [0.1.0]: https://github.com/jonassaa/koopagit/releases/tag/v0.1.0
