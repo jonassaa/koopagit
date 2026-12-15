@@ -36,7 +36,9 @@ use crate::filelist_columns::{ColumnConfig, apply_order};
 use crate::filelist_menu::PopMask;
 use crate::format::DateFormat;
 use crate::log_menu::{self, LogAction, LogMask, LogMenuInput, MenuCommit, MenuRef};
-use crate::logactions::{self, LogActions, full_refs, is_wc};
+use crate::logactions::{
+    self, LogActions, fetch_invocation, full_refs, is_wc, pull_invocation, push_invocation,
+};
 use crate::logcolumns::{Availability, ColumnState, LogColumn, Upstreams, message_cell, ref_chips};
 use crate::logtools::{self, JUMP_TYPES, RefMode};
 use crate::menus::{Menu, MenuCache, to_model};
@@ -45,6 +47,7 @@ use crate::worker::{Emit, LatestWorker};
 use crate::{
     ColumnChoice, Context, DialogResult, DiffPane, FileListBridge, GraphPath, LogColumnView,
     LogDialog, LogRow, MenuBlock, RefChip, StatRow, StatisticsDialog, keep_alive, spawn_launcher,
+    spawn_launcher_then,
 };
 
 /// Lane width: three quarters of the Classic row height, as upstream's `DrawGraph`.
@@ -1724,7 +1727,7 @@ pub fn open_for_test_with(
     settings: koopagit_core::settings::Settings,
 ) -> DialogResult<LogDialog> {
     let mut ctx = Context {
-        repo: Repo::discover(&workdir)?,
+        repo: Repo::discover_including_bare(&workdir)?,
         settings,
         invocation,
         paths,
@@ -1742,7 +1745,7 @@ pub fn open_for_test_finish(
     settings: koopagit_core::settings::Settings,
 ) -> DialogResult<(LogDialog, Finish)> {
     let mut ctx = Context {
-        repo: Repo::discover(&workdir)?,
+        repo: Repo::discover_including_bare(&workdir)?,
         settings,
         invocation,
         paths,
@@ -3028,6 +3031,26 @@ fn build(ctx: &mut Context) -> DialogResult<(LogDialog, Finish)> {
     {
         let reload = reload.clone();
         dlg.on_refresh(move || reload());
+    }
+    // Fetch..., Pull... and Push...: each opens its dialog in a launcher
+    // process of its own, and the Log reloads when that process exits.
+    dlg.set_pull_enabled(!bare);
+    {
+        let sync_button = |make: fn(&Path) -> Invocation| {
+            let workdir = workdir.clone();
+            let weak = dlg.as_weak();
+            move || {
+                let weak = weak.clone();
+                spawn_launcher_then(&make(&workdir), move || {
+                    if let Some(d) = weak.upgrade() {
+                        d.invoke_refresh();
+                    }
+                });
+            }
+        };
+        dlg.on_fetch_clicked(sync_button(fetch_invocation));
+        dlg.on_pull_clicked(sync_button(pull_invocation));
+        dlg.on_push_clicked(sync_button(push_invocation));
     }
     {
         // `LOGFILTER_TIMER`: typing and the filter options wait for a pause

@@ -17,6 +17,10 @@ dialog for the Log's repository, and the Log reloads when that process exits.
   launcher does (`crates/koopagit-proc/src/main.rs`). It tries `discover` first, so a normal
   repository behaves as before.
 
+- The spec says the Jump row has room for the buttons. Measured, the row needs 685 px with them, more
+  than the window's `min-width` of 680 px. The `Jump:` text box goes from 180 px to 140 px and the jump
+  type box from 170 px to 150 px, so the row needs 625 px.
+
 ## Global constraints
 
 - Button labels, in this order: `Fetch...`, `Pull...`, `Push...`. No access-key `&`.
@@ -32,7 +36,7 @@ dialog for the Log's repository, and the Log reloads when that process exits.
 
 ## File list
 
-- `crates/koopagit-ui/ui/log.slint`: three buttons at the right end of the Jump row, three callbacks
+- `crates/koopagit-ui/ui/log.slint`: narrower Jump text and type boxes, three buttons at the right end of the Jump row, three callbacks
   (`fetch-clicked`, `pull-clicked`, `push-clicked`), and `in property <bool> pull-enabled` (default `true`).
 - `crates/koopagit-dialogs/src/logactions.rs`: public `fetch_invocation` and `push_invocation` beside
   `pull_invocation`, with a unit test for the three invocations.
