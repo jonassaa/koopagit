@@ -335,6 +335,10 @@ fn main() -> ExitCode {
             if needs != Needs::Nothing {
                 let _ = std::env::set_current_dir(repo.workdir());
             }
+            let mut settings = settings;
+            if records_recent(needs) {
+                record_recent(&mut settings, repo.workdir());
+            }
             let mut ctx = Context {
                 repo,
                 settings,
@@ -350,6 +354,21 @@ fn main() -> ExitCode {
         notify::changed(root, &changed_paths);
     }
     exit_code(result)
+}
+
+/// Whether a command records its repository in the recent list.
+fn records_recent(needs: Needs) -> bool {
+    matches!(needs, Needs::WorkingTree | Needs::WorkingTreeOrBare)
+}
+
+/// Puts `repo` first in the recent list and saves it. A failed save is
+/// reported on stderr and never stops the dialog.
+fn record_recent(settings: &mut Settings, repo: &Path) {
+    if koopagit_core::recent::record(settings, repo)
+        && let Err(e) = settings.save()
+    {
+        eprintln!("koopagit: could not save the recent repositories: {e}");
+    }
 }
 
 /// Whether the launcher starts a copy of itself and exits at once: it has an
@@ -476,9 +495,11 @@ fn run_per_root(name: &str, invocation: &Invocation, paths: &[PathBuf]) -> ExitC
             continue;
         };
         let _ = std::env::set_current_dir(&root);
+        let mut settings = Settings::load_default();
+        record_recent(&mut settings, repo.workdir());
         let mut ctx = Context {
             repo,
-            settings: Settings::load_default(),
+            settings,
             invocation: invocation.clone(),
             paths: vec![root.clone()],
         };
@@ -721,6 +742,30 @@ mod tests {
             roots_to_run(&[PathBuf::from("/b"), PathBuf::from("/a")], root_of).0,
             [PathBuf::from("/b"), PathBuf::from("/a")]
         );
+    }
+
+    #[test]
+    fn commands_that_open_on_a_repository_record_it() {
+        assert!(records_recent(Needs::WorkingTree));
+        assert!(records_recent(Needs::WorkingTreeOrBare));
+        assert!(!records_recent(Needs::Nothing));
+    }
+
+    #[test]
+    fn recording_saves_once_and_not_again_for_the_first_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("s.ini");
+        let mut settings = Settings::load(&path).unwrap();
+        record_recent(&mut settings, Path::new("/repo"));
+        let stored = Settings::load(&path).unwrap();
+        assert_eq!(
+            koopagit_core::recent::list(&stored),
+            [PathBuf::from("/repo")]
+        );
+        // Already first: the file is not written again.
+        std::fs::remove_file(&path).unwrap();
+        record_recent(&mut settings, Path::new("/repo"));
+        assert!(!path.exists());
     }
 
     #[test]
