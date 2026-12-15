@@ -39,6 +39,7 @@ use crate::log_menu::{self, LogAction, LogMask, LogMenuInput, MenuCommit, MenuRe
 use crate::logactions::{
     self, LogActions, fetch_invocation, full_refs, is_wc, pull_invocation, push_invocation,
 };
+use crate::logchannel;
 use crate::logcolumns::{Availability, ColumnState, LogColumn, Upstreams, message_cell, ref_chips};
 use crate::logtabs::{self, LogTab};
 use crate::logtools::{self, JUMP_TYPES, RefMode};
@@ -1825,14 +1826,63 @@ pub fn run(ctx: &mut Context) -> DialogResult<i32> {
         finish(&dlg);
         return Ok(0);
     }
+    // A Log window that is open already takes the launch as a tab.
+    let request = logchannel::Request {
+        root: ctx.repo.workdir().to_owned(),
+        args: ctx
+            .invocation
+            .clone()
+            .without("wait")
+            .without("path")
+            .without("pathfile")
+            .with_paths(ctx.paths.clone())
+            .to_args(),
+    };
+    if logchannel::send(&request) == logchannel::Sent::Accepted {
+        return Ok(0);
+    }
+    let listener = match logchannel::listen(hand_to_window) {
+        Ok(listener) => Some(listener),
+        // Another launch got there first: it may take this one.
+        Err(logchannel::ListenError::Taken) => {
+            if logchannel::send(&request) == logchannel::Sent::Accepted {
+                return Ok(0);
+            }
+            None
+        }
+        Err(logchannel::ListenError::Unavailable) => None,
+    };
     let launched = LogTab::launched(ctx.repo.workdir(), &ctx.paths, ctx.invocation.clone());
     let remembered = logtabs::read_remembered(&ctx.settings);
     let (dlg, tabs) = open_tabs(remembered, launched, ctx.settings.clone())?;
-    if tabs.binding.borrow().is_some() {
-        run_window(&dlg)?;
-    }
+    OPEN_TABS.with(|t| *t.borrow_mut() = Rc::downgrade(&tabs));
+    let result = if tabs.binding.borrow().is_some() {
+        run_window(&dlg)
+    } else {
+        Ok(())
+    };
+    // Launches from now on open their own window.
+    tabs.closing.set(true);
+    drop(listener);
     tabs.finish();
-    Ok(0)
+    result.map(|()| 0)
+}
+
+thread_local! {
+    /// The tabs of this process's Log window, for the launches the channel
+    /// hands over.
+    static OPEN_TABS: RefCell<Weak<Tabs>> = const { RefCell::new(Weak::new()) };
+}
+
+/// Hands a launch's request from the channel's thread to the Log window on
+/// the UI thread, and waits for its answer.
+fn hand_to_window(req: logchannel::Request) -> bool {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let sent = slint::invoke_from_event_loop(move || {
+        let tabs = OPEN_TABS.with(|t| t.borrow().upgrade());
+        let _ = tx.send(tabs.is_some_and(|t| t.open_request(req)));
+    });
+    sent.is_ok() && rx.recv_timeout(logchannel::ANSWER_TIMEOUT).unwrap_or(false)
 }
 
 /// The tabs of a tabbed Log window, and the one bound to the window.
@@ -1970,6 +2020,29 @@ impl Tabs {
                 self.show_row(&d);
             }
         }
+    }
+
+    /// A launch the channel handed over: its tab is opened or selected, and
+    /// the window comes forward. False when the window is closing or the
+    /// request is not a Log.
+    fn open_request(self: &Rc<Self>, req: logchannel::Request) -> bool {
+        let Ok(inv) = Invocation::parse(&req.args) else {
+            return false;
+        };
+        let Ok(paths) = inv.paths() else { return false };
+        if inv.command != "log" || inv.has("outfile") {
+            return false;
+        }
+        let Some(d) = self.dlg.upgrade() else {
+            return false;
+        };
+        if !self.open(LogTab::launched(&req.root, &paths, inv)) {
+            return false;
+        }
+        use slint::winit_030::WinitWindowAccessor;
+        d.window().set_minimized(false);
+        d.window().with_winit_window(|w| w.focus_window());
+        true
     }
 
     /// `+`: a folder dialog, then a tab for the repository picked.

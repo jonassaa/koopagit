@@ -361,5 +361,6 @@ mod tests {
 #[path = "menus/log.rs"]
 pub mod log_menu;
 pub mod logactions;
+pub mod logchannel;
 pub mod logtabs;
 pub mod logtools;
