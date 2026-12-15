@@ -1222,6 +1222,16 @@ pub fn pull_invocation(workdir: &Path) -> Invocation {
     Invocation::new("pull").with_paths([workdir.to_owned()])
 }
 
+/// The Log's "Fetch..." button: `/command:fetch`, the Log's repository only.
+pub fn fetch_invocation(workdir: &Path) -> Invocation {
+    Invocation::new("fetch").with_paths([workdir.to_owned()])
+}
+
+/// The Log's "Push..." button: `/command:push`, the Log's repository only.
+pub fn push_invocation(workdir: &Path) -> Invocation {
+    Invocation::new("push").with_paths([workdir.to_owned()])
+}
+
 /// "Stash Pop": `/command:stashpop`.
 pub fn stash_pop_invocation(workdir: &Path) -> Invocation {
     Invocation::new("stashpop").with_paths([workdir.to_owned()])
@@ -1338,6 +1348,23 @@ pub fn confirm_default(
 mod tests {
     use super::*;
     use koopagit_core::log::{RefKind, RefLabel, Signature};
+
+    #[test]
+    fn sync_button_invocations() {
+        let wd = Path::new("/repo");
+        for (inv, command) in [
+            (fetch_invocation(wd), "fetch"),
+            (pull_invocation(wd), "pull"),
+            (push_invocation(wd), "push"),
+        ] {
+            let args: Vec<_> = inv
+                .to_args()
+                .iter()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect();
+            assert_eq!(args, [format!("/command:{command}"), "/path:/repo".into()]);
+        }
+    }
 
     #[test]
     fn bisect_commands() {

@@ -225,6 +225,12 @@ export component LogDialog inherits KoopaWindow {
     in property <bool> lane-colors-default: true;
 
     callback refresh();
+    // The Jump row's Fetch..., Pull... and Push... buttons.
+    callback fetch-clicked();
+    callback pull-clicked();
+    callback push-clicked();
+    // False in a bare repository: `git pull` needs a working tree.
+    in property <bool> pull-enabled: true;
     // A column's header was dragged to a new width: (display position, width).
     callback column-resized(int, length);
     // A column was dropped in the header: (display position, the gap it
@@ -446,19 +452,22 @@ export component LogDialog inherits KoopaWindow {
                 padding: 0;
                 Text { text: "Jump:"; vertical-alignment: center; }
                 LineEdit {
-                    width: 180px;
+                    width: 140px;
                     text <=> root.jump-text;
                     placeholder-text: "text";
                     accepted => { root.jump(false); }
                 }
                 ComboBox {
-                    width: 170px;
+                    width: 150px;
                     model: root.jump-types;
                     current-index <=> root.jump-type;
                 }
                 Button { text: "▲"; width: 32px; clicked => { root.jump(true); } }
                 Button { text: "▼"; width: 32px; clicked => { root.jump(false); } }
                 Rectangle { horizontal-stretch: 1; }
+                Button { text: "Fetch..."; clicked => { root.fetch-clicked(); } }
+                Button { text: "Pull..."; enabled: root.pull-enabled; clicked => { root.pull-clicked(); } }
+                Button { text: "Push..."; clicked => { root.push-clicked(); } }
             }
             // KoopaGit: the left column holds today's Log panes; the selected
             // file's diff is a column on the right (docs/divergences.md).
