@@ -62,7 +62,9 @@ pub fn record(settings: &mut Settings, repo: &Path, now: i64) -> bool {
     let mut list = entries(settings);
     if let Some(first) = list.first()
         && first.path.to_str() == Some(repo.as_str())
-        && first.opened.is_some_and(|t| now - t < REFRESH_SECS)
+        && first
+            .opened
+            .is_some_and(|t| now.saturating_sub(t) < REFRESH_SECS)
     {
         return false;
     }
@@ -373,5 +375,17 @@ mod tests {
         assert_eq!(opened_values(&s), ["1100 /b"]);
         assert_eq!(s.count_prefix(KEY), 2);
         assert!(s.get(&format!(r"{KEY}\{OPENED}1")).is_none());
+    }
+
+    #[test]
+    fn an_extreme_stored_time_does_not_overflow() {
+        let mut s = Settings::default();
+        s.set(r"History\RecentRepositories\path0", "/a");
+        s.set(
+            r"History\RecentRepositories\opened0",
+            "-9223372036854775808 /a",
+        );
+        assert!(record(&mut s, Path::new("/a"), 1000));
+        assert_eq!(opened_values(&s), ["1000 /a"]);
     }
 }

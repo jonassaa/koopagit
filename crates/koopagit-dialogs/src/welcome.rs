@@ -144,7 +144,7 @@ impl State {
                     opened: item
                         .entry
                         .opened
-                        .map_or_else(String::new, |t| opened_words(self.now - t))
+                        .map_or_else(String::new, |t| opened_words(self.now.saturating_sub(t)))
                         .into(),
                 }
             })
