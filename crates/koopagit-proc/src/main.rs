@@ -386,7 +386,10 @@ fn record_recent(settings: &mut Settings, repo: &Path) {
         eprintln!("koopagit: could not read the recent repositories: {e}");
         return;
     }
-    if koopagit_core::recent::record(settings, repo)
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+    if koopagit_core::recent::record(settings, repo, now)
         && let Err(e) = settings.save()
     {
         eprintln!("koopagit: could not save the recent repositories: {e}");
@@ -803,10 +806,17 @@ mod tests {
             koopagit_core::recent::list(&stored),
             [PathBuf::from("/repo")]
         );
-        // Already first: the file is not written again. A save would add the
-        // header line this hand-written copy leaves out.
-        let by_hand = "History\\RecentRepositories\\path0 = /repo\n";
-        std::fs::write(&path, by_hand).unwrap();
+        // Already first and recorded a moment ago: the file is not written
+        // again. A save would add the header line this hand-written copy
+        // leaves out.
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let by_hand = format!(
+            "History\\RecentRepositories\\path0 = /repo\nHistory\\RecentRepositories\\opened0 = {now} /repo\n"
+        );
+        std::fs::write(&path, &by_hand).unwrap();
         record_recent(&mut settings, Path::new("/repo"));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), by_hand);
     }
