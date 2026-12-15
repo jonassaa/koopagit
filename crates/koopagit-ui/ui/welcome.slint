@@ -1,12 +1,15 @@
-// The landing page (`/command:welcome`): recently opened repositories and
-// "Open repository...". TortoiseGit has none (docs/divergences.md).
-import { Button, ListView, VerticalBox, HorizontalBox } from "std-widgets.slint";
-import { Panel } from "common.slint";
+// The landing page (`/command:welcome`): a side column with the logo and the
+// buttons, and the recently opened repositories. TortoiseGit has none
+// (docs/divergences.md). The page draws its own rounded shapes in every theme,
+// also in Classic, and takes its colours from the theme.
+import "fonts/CascadiaCode-Regular.ttf";
+import { Button, ListView, Palette } from "std-widgets.slint";
 import { KoopaWindow } from "window.slint";
 import { DialogKeys } from "keys.slint";
 import { Theme } from "theme.slint";
 
-// One recent repository: the folder's name (bold) and its full path.
+// One recent repository: the folder's name (bold), its full path, the current
+// branch and when it was last opened.
 export struct RecentRow {
     name: string,
     path: string,
@@ -17,109 +20,329 @@ export struct RecentRow {
     opened: string,
 }
 
+// The branch label: a local-branch label, or the "other" label with a
+// monospace commit id for a detached HEAD.
+component BranchPill inherits Rectangle {
+    in property <string> text;
+    in property <bool> detached;
+    height: 18px;
+    // The label is cut at 180 px. In a narrow window it and the folder name share the room.
+    min-width: min(label.preferred-width + 16px, 80px);
+    max-width: 180px;
+    border-radius: 9px;
+    border-width: 1px;
+    background: Theme.chip-bg(root.detached ? 4 : 1);
+    border-color: Theme.chip-border(root.detached ? 4 : 1);
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        label := Text {
+            text: root.text;
+            overflow: elide;
+            font-size: 11px;
+            font-weight: 500;
+            font-family: root.detached ? "Cascadia Code" : "";
+            color: Theme.chip-fg(root.detached ? 4 : 1);
+            vertical-alignment: center;
+        }
+    }
+}
+
+// The remove button of an entry: it shows only while the entry is hovered, and
+// its place is kept when it does not.
+component RemoveButton inherits Rectangle {
+    in property <bool> shown;
+    out property <bool> has-hover: area.has-hover;
+    callback clicked();
+    width: 22px;
+    height: 22px;
+    border-radius: 5px;
+    background: root.shown ? Theme.border : transparent;
+    accessible-role: button;
+    accessible-label: "Remove from list";
+    accessible-action-default => { root.clicked(); }
+    if root.shown: Text {
+        text: "×";
+        font-size: 15px;
+        color: Palette.foreground;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 export component WelcomeDialog inherits KoopaWindow {
     in property <string> dialog-title: "KoopaGit";
     in property <[RecentRow]> rows;
+    // The crate version, and the file manager's name for the first-launch hint.
+    in property <string> version;
+    in property <string> file-manager;
     // The Finder extension hint, on macOS only.
     in property <bool> show-finder-note;
+    // The selected row, -1 for none.
+    in-out property <int> selected: -1;
     callback open(int);
     callback remove(int);
     callback open-repository();
+    callback settings();
     callback close-window();
 
-    title: root.dialog-title;
-    preferred-width: 560px;
-    preferred-height: 440px;
-    min-width: 400px;
-    min-height: 300px;
+    property <length> row-height: 46px;
 
-    forward-focus: keys;
+    title: root.dialog-title;
+    preferred-width: 760px;
+    preferred-height: 520px;
+    min-width: 600px;
+    min-height: 400px;
+
+    // Scrolls the list so that `row` is visible.
+    function scroll-to(row: int) {
+        if (row < 0 || row >= root.rows.length) { return; }
+        if (row * root.row-height < -list.content-y) {
+            list.content-y = -row * root.row-height;
+        } else if ((row + 1) * root.row-height > -list.content-y + list.visible-height) {
+            list.content-y = list.visible-height - (row + 1) * root.row-height;
+        }
+    }
+    function select(row: int) {
+        root.selected = row;
+        root.scroll-to(row);
+    }
+    changed selected => { root.scroll-to(root.selected); }
+
+    forward-focus: list-keys;
     keys := DialogKeys {
-        // No default button: Enter does nothing.
+        // No default button: Enter reaches the list.
         ok-enabled: false;
         cancel => { root.close-window(); }
-        // "&Open repository..."
+        // "Open repository..." and "Settings"
         access-key(k) => {
             if (k == "o") { root.open-repository(); return true; }
+            if (k == "s") { root.settings(); return true; }
             false
         }
-        VerticalBox {
-            HorizontalLayout {
-                spacing: 12px;
-                alignment: start;
-                Image {
-                    source: @image-url("images/koopagit.png");
-                    width: 48px;
-                    height: 48px;
+        HorizontalLayout {
+            // The side column
+            Rectangle {
+                width: 210px;
+                background: Theme.side-bg;
+                VerticalLayout {
+                    padding-top: 22px;
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    padding-bottom: 16px;
+                    spacing: 6px;
+                    HorizontalLayout {
+                        alignment: center;
+                        Image {
+                            source: @image-url("images/koopagit.png");
+                            width: 72px;
+                            height: 72px;
+                        }
+                    }
+                    Text {
+                        text: "KoopaGit";
+                        font-size: 20px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                    }
+                    Text {
+                        text: "Version " + root.version;
+                        color: Theme.muted;
+                        horizontal-alignment: center;
+                    }
+                    Rectangle { height: 8px; }
+                    Button {
+                        text: "Open repository...";
+                        primary: true;
+                        clicked => { root.open-repository(); }
+                    }
+                    Button { text: "Settings"; clicked => { root.settings(); } }
+                    Rectangle { vertical-stretch: 1; }
+                    Button { text: "Close"; clicked => { root.close-window(); } }
                 }
-                Text {
-                    text: "KoopaGit";
-                    font-size: 22px;
-                    font-weight: 700;
-                    vertical-alignment: center;
+                Rectangle {
+                    x: parent.width - 1px;
+                    width: 1px;
+                    background: Theme.border;
                 }
             }
-            Text { text: "Recent repositories"; font-weight: 600; }
-            Panel {
-                vertical-stretch: 1;
-                if root.rows.length == 0: Text {
-                    x: 12px;
-                    width: parent.width - 24px;
-                    text: "No recent repositories yet. Repositories you open in KoopaGit appear here.";
-                    wrap: word-wrap;
+            // The right side
+            VerticalLayout {
+                horizontal-stretch: 1;
+                padding: 16px;
+                spacing: 10px;
+                Text {
+                    text: "Recent repositories";
+                    font-size: 12px;
+                    font-weight: 600;
                     color: Theme.muted;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
                 }
-                ListView {
-                    for row[i] in root.rows: Rectangle {
-                        height: 46px;
-                        background: area.has-hover ? (Theme.modern ? Theme.hover : Theme.highlight) : transparent;
-                        border-radius: Theme.row-radius;
-                        area := TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => { root.open(i); }
+                Rectangle {
+                    vertical-stretch: 1;
+                    background: Theme.card-bg;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    border-radius: 8px;
+                    clip: true;
+                    list-keys := FocusScope {
+                        focus-on-click: false;
+                        key-pressed(e) => {
+                            if (e.modifiers.control || e.modifiers.alt || e.modifiers.meta || root.rows.length == 0) {
+                                return reject;
+                            }
+                            if (e.text == Key.UpArrow) {
+                                root.select(max(root.selected - 1, 0));
+                                return accept;
+                            }
+                            if (e.text == Key.DownArrow) {
+                                root.select(min(root.selected + 1, root.rows.length - 1));
+                                return accept;
+                            }
+                            if (e.text == Key.Home) { root.select(0); return accept; }
+                            if (e.text == Key.End) { root.select(root.rows.length - 1); return accept; }
+                            if (e.text == Key.Return) {
+                                if (root.selected >= 0) { root.open(root.selected); }
+                                return accept;
+                            }
+                            if (e.text == Key.Delete) {
+                                if (root.selected >= 0) { root.remove(root.selected); }
+                                return accept;
+                            }
+                            reject
                         }
-                        HorizontalLayout {
-                            padding-left: 10px;
-                            padding-right: 8px;
-                            spacing: 8px;
-                            VerticalLayout {
-                                alignment: center;
-                                horizontal-stretch: 1;
-                                Text {
-                                    text: row.name;
-                                    font-weight: 700;
-                                    overflow: elide;
-                                }
-                                Text {
-                                    text: row.path;
-                                    color: Theme.muted;
-                                    overflow: elide;
+                        VerticalLayout {
+                            padding: 4px;
+                            list := ListView {
+                                for row[i] in root.rows: Rectangle {
+                                    property <bool> hovered: area.has-hover || remove-button.has-hover;
+                                    height: root.row-height;
+                                    border-radius: 5px;
+                                    background: i == root.selected ? Theme.selection
+                                        : hovered ? (Theme.modern ? Theme.hover : Theme.highlight)
+                                        : transparent;
+                                    area := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.open(i); }
+                                    }
+                                    HorizontalLayout {
+                                        padding-left: 10px;
+                                        padding-right: 8px;
+                                        spacing: 8px;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            horizontal-stretch: 1;
+                                            HorizontalLayout {
+                                                spacing: 8px;
+                                                name-text := Text {
+                                                    text: row.name;
+                                                    min-width: min(self.preferred-width, 56px);
+                                                    font-weight: 700;
+                                                    overflow: elide;
+                                                    vertical-alignment: center;
+                                                }
+                                                if row.branch != "": VerticalLayout {
+                                                    alignment: center;
+                                                    BranchPill {
+                                                        text: row.branch;
+                                                        detached: row.detached;
+                                                    }
+                                                }
+                                                Rectangle { horizontal-stretch: 1; min-width: 0; }
+                                                Text {
+                                                    text: row.opened;
+                                                    color: Theme.muted;
+                                                    font-size: 12px;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                            Text {
+                                                text: row.path;
+                                                color: Theme.muted;
+                                                font-size: 12px;
+                                                overflow: elide;
+                                            }
+                                        }
+                                        VerticalLayout {
+                                            alignment: center;
+                                            remove-button := RemoveButton {
+                                                shown: hovered;
+                                                clicked => { root.remove(i); }
+                                            }
+                                        }
+                                    }
                                 }
                             }
-                            VerticalLayout {
-                                alignment: center;
-                                Button {
-                                    text: "Remove";
-                                    clicked => { root.remove(i); }
+                        }
+                        // The first launch: an invitation in the list's place.
+                        if root.rows.length == 0: Rectangle {
+                            Rectangle {
+                                width: min(360px, parent.width - 32px);
+                                height: min(invitation.preferred-height, parent.height);
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                invitation := VerticalLayout {
+                                    spacing: 10px;
+                                    HorizontalLayout {
+                                        alignment: center;
+                                        Image {
+                                            source: @image-url("images/folder-plus.svg");
+                                            width: 56px;
+                                            height: 46px;
+                                            colorize: Theme.accent;
+                                        }
+                                    }
+                                    Text {
+                                        text: "No recent repositories yet";
+                                        font-size: 15px;
+                                        font-weight: 700;
+                                        horizontal-alignment: center;
+                                    }
+                                    Text {
+                                        text: "Open a folder that holds a git repository. KoopaGit lists it here, and every repository you open in KoopaGit after it.";
+                                        color: Theme.muted;
+                                        wrap: word-wrap;
+                                        horizontal-alignment: center;
+                                    }
+                                    HorizontalLayout {
+                                        alignment: center;
+                                        Button {
+                                            text: "Open repository...";
+                                            primary: true;
+                                            clicked => { root.open-repository(); }
+                                        }
+                                    }
+                                    Text {
+                                        text: "You can also right-click a folder in " + root.file-manager + " and choose a KoopaGit command.";
+                                        color: Theme.muted;
+                                        font-size: 12px;
+                                        wrap: word-wrap;
+                                        horizontal-alignment: center;
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            }
-            if root.show-finder-note: Text {
-                text: "Finder badges and menus need the KoopaGit Finder extension. Turn it on in System Settings → General → Login Items & Extensions. Badges appear inside the folders listed in ~/.config/koopagit/finder-roots, or in your home folder when that file is missing.";
-                wrap: word-wrap;
-                font-size: 11px;
-                color: Theme.muted;
-            }
-            HorizontalBox {
-                padding: 0;
-                Button { text: "Open repository..."; clicked => { root.open-repository(); } }
-                Rectangle { horizontal-stretch: 1; }
-                Button { text: "Close"; clicked => { root.close-window(); } }
+                if root.show-finder-note: Rectangle {
+                    background: Theme.notice-bg;
+                    border-radius: 6px;
+                    VerticalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        padding-top: 7px;
+                        padding-bottom: 7px;
+                        Text {
+                            text: "Finder badges and menus need the KoopaGit Finder extension. Turn it on in System Settings → General → Login Items & Extensions. Badges appear inside the folders listed in ~/.config/koopagit/finder-roots, or in your home folder when that file is missing.";
+                            wrap: word-wrap;
+                            font-size: 11px;
+                            color: Theme.muted;
+                        }
+                    }
+                }
             }
         }
     }

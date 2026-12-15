@@ -18,6 +18,9 @@ its points ("point 7") and Design section and does not restate them.
   `main` in the log, but the page is still its own window (spec, Decision 3 of #178), so nothing
   changes for that.
 
+- The spec writes the buttons as `&Open repository...` and `&Settings`. The repo's dialogs put no `&`
+  in Slint text, and `DialogKeys` handles the access keys, so the captions have no `&`. Alt+O and Alt+S work.
+
 ## Global constraints
 
 - Product name `KoopaGit` in visible text; identifiers stay lowercase.

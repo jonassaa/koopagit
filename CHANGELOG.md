@@ -30,6 +30,13 @@ and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - The installers add a **KoopaGit** Start Menu shortcut on Windows and a
   `koopagit.desktop` entry on Linux.
 
+### Changed
+
+- The landing page has a new look. A side column holds the logo, the version
+  and the buttons, including a new **Settings** button. Each entry shows the
+  repository's branch and when it was last opened, and the arrow keys, Enter
+  and Delete work in the list. A first launch shows how to open a repository.
+
 ### Removed
 
 - The prebuilt release for macOS on Intel (`macos-x86_64`). On an Intel Mac,

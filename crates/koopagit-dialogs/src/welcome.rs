@@ -6,7 +6,6 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use koopagit_core::Repo;
-use koopagit_core::git_cli::Git;
 use koopagit_core::launcher::Invocation;
 use koopagit_core::recent::{self, Entry};
 use koopagit_core::settings::Settings;
@@ -63,6 +62,28 @@ fn head_label(path: &Path) -> Option<(String, bool)> {
             let id = repo.head_id().ok()??;
             Some((id.chars().take(7).collect(), true))
         }
+    }
+}
+
+/// The file manager the first-launch hint names.
+fn file_manager() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "Finder"
+    } else if cfg!(windows) {
+        "Explorer"
+    } else {
+        "Files"
+    }
+}
+
+/// The selected row after row `removed` went, with `len` rows left: the entry
+/// that took its place, the new last entry, or -1 with none.
+fn selection_after_removal(selected: i32, removed: i32, len: usize) -> i32 {
+    let last = i32::try_from(len).unwrap_or(i32::MAX) - 1;
+    if selected > removed {
+        (selected - 1).min(last)
+    } else {
+        selected.min(last)
     }
 }
 
@@ -141,6 +162,8 @@ fn open_log(path: &Path) {
 pub fn run(mut settings: Settings) -> DialogResult<i32> {
     let dlg = WelcomeDialog::new()?;
     dlg.set_show_finder_note(cfg!(target_os = "macos"));
+    dlg.set_version(env!("CARGO_PKG_VERSION").into());
+    dlg.set_file_manager(file_manager().into());
     let pruned = recent::prune(&mut settings, Path::is_dir);
     let items = recent::entries(&settings)
         .into_iter()
@@ -161,6 +184,12 @@ pub fn run(mut settings: Settings) -> DialogResult<i32> {
         state.borrow_mut().save();
     }
     state.borrow().show(&dlg);
+    // The first entry is selected when the page opens.
+    dlg.set_selected(if state.borrow().items.is_empty() {
+        -1
+    } else {
+        0
+    });
     {
         let weak = dlg.as_weak();
         let state = state.clone();
@@ -178,6 +207,11 @@ pub fn run(mut settings: Settings) -> DialogResult<i32> {
             // The folder went away while the page was open.
             st.remove(&path);
             st.show(&dlg);
+            dlg.set_selected(selection_after_removal(
+                dlg.get_selected(),
+                i,
+                st.items.len(),
+            ));
             let text = format!("The folder {} no longer exists.", path.display());
             msgbox::ask_async("KoopaGit", &text, &["OK"], |_| {});
         });
@@ -193,6 +227,11 @@ pub fn run(mut settings: Settings) -> DialogResult<i32> {
             };
             st.remove(&path);
             st.show(&dlg);
+            dlg.set_selected(selection_after_removal(
+                dlg.get_selected(),
+                i,
+                st.items.len(),
+            ));
         });
     }
     {
@@ -216,6 +255,7 @@ pub fn run(mut settings: Settings) -> DialogResult<i32> {
             }
         });
     }
+    dlg.on_settings(|| crate::spawn_launcher(&Invocation::new("settings")));
     {
         let weak = dlg.as_weak();
         dlg.on_close_window(move || {
@@ -232,6 +272,7 @@ pub fn run(mut settings: Settings) -> DialogResult<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use koopagit_core::git_cli::Git;
 
     #[test]
     fn an_entry_shows_the_folder_name_then_the_full_path() {
@@ -311,5 +352,16 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(head_label(dir.path()), None);
         assert_eq!(head_label(&dir.path().join("missing")), None);
+    }
+
+    #[test]
+    fn the_selection_follows_a_removal() {
+        // The selected entry goes: the one that took its place, or the last.
+        assert_eq!(selection_after_removal(1, 1, 3), 1);
+        assert_eq!(selection_after_removal(2, 2, 2), 1);
+        assert_eq!(selection_after_removal(0, 0, 0), -1);
+        // Another entry goes: the selection keeps its entry.
+        assert_eq!(selection_after_removal(2, 0, 2), 1);
+        assert_eq!(selection_after_removal(0, 2, 2), 0);
     }
 }
