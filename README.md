@@ -377,6 +377,7 @@ folder inside a repository. You can also open the dialogs from a terminal,
 with either of these syntaxes:
 
 ```sh
+koopagit                              # the log of the repository you are in
 koopagit log                          # conventional subcommands
 koopagit commit src/main.rs
 koopagit help log                     # a command's options

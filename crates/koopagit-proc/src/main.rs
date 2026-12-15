@@ -140,8 +140,21 @@ fn lookup(command: &str) -> Lookup {
     }
 }
 
+/// The arguments the launcher runs with: `log` for an empty command line
+/// inside a repository, else `args` unchanged.
+fn effective_args(args: Vec<OsString>, in_repository: impl FnOnce() -> bool) -> Vec<OsString> {
+    if args.is_empty() && in_repository() {
+        vec![OsString::from("log")]
+    } else {
+        args
+    }
+}
+
 fn main() -> ExitCode {
-    let args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    let args = effective_args(std::env::args_os().skip(1).collect(), || {
+        let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        Repo::discover_including_bare(&cwd).is_ok()
+    });
     // Help, version and usage errors go to the terminal, not a message box.
     let parsed =
         (!cli::is_upstream_syntax(&args)).then(|| cli::parse(&args).unwrap_or_else(|e| e.exit()));
@@ -655,6 +668,28 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn empty_command_line_in_a_repository_runs_log() {
+        assert_eq!(
+            effective_args(Vec::new(), || true),
+            vec![OsString::from("log")]
+        );
+    }
+
+    #[test]
+    fn empty_command_line_outside_a_repository_stays_empty() {
+        assert!(effective_args(Vec::new(), || false).is_empty());
+    }
+
+    #[test]
+    fn a_command_line_with_arguments_is_unchanged_and_searches_nothing() {
+        for args in [vec!["commit"], vec!["/command:about"], vec!["--wait"]] {
+            let args: Vec<OsString> = args.into_iter().map(OsString::from).collect();
+            let got = effective_args(args.clone(), || panic!("searched for a repository"));
+            assert_eq!(got, args);
+        }
+    }
 
     fn needs(name: &str) -> Option<Needs> {
         COMMANDS.iter().find(|(n, _)| *n == name).map(|(_, n)| *n)
