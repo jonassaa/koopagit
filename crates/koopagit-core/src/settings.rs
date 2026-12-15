@@ -80,6 +80,11 @@ impl Settings {
         Some(base.join("koopagit").join("settings.ini"))
     }
 
+    /// The file these settings were loaded from and save to, if any.
+    pub fn path(&self) -> Option<&Path> {
+        self.path.as_deref()
+    }
+
     /// Loads the user's settings; a missing or unreadable file yields defaults.
     pub fn load_default() -> Self {
         match Self::default_path() {
