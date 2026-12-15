@@ -25,7 +25,7 @@ KoopaGit is installed in one of two ways:
   (default: %LOCALAPPDATA%\KoopaGit\src).
 
 Both ways write an Add/Remove Programs entry and a KoopaGit Start Menu folder
-(Settings, About KoopaGit), and copy this installer into the install folder,
+(KoopaGit, Settings, About KoopaGit), and copy this installer into the install folder,
 which the entry runs to uninstall.
 
 Everything runs as you; only installing into Program Files asks for
@@ -87,6 +87,7 @@ $ArchivePlatform = 'windows-x64'
 $UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\KoopaGit'
 # The Start Menu shortcuts: file, koopagit-proc.exe arguments, description.
 $Shortcuts = @(
+    @('KoopaGit.lnk', '/command:welcome', 'Open KoopaGit'),
     @('Settings.lnk', '/command:settings', 'KoopaGit settings'),
     @('About KoopaGit.lnk', '/command:about', 'About KoopaGit')
 )

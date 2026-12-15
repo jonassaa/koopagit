@@ -85,7 +85,7 @@ The recommended setup, and the install locations **Customize...** offers:
 |---|---|---|---|
 | macOS | `/Applications/KoopaGit.app`, `koopagit` command in `~/.local/bin` | `~/Applications` (only for you), any folder | Finder extension, enabled for you; Finder restarts |
 | Linux | Prebuilt: the programs and the `koopagit` command in `~/.local/bin`. From source: `~/.cargo/bin` (set by cargo; change with `CARGO_HOME`), the `koopagit` command in `~/.local/bin` | Prebuilt: `/usr/local/bin` (needs to be writable) or any folder. From source, the command: `/usr/local/bin`, any folder, or none | Nautilus extension and emblems; log out and back in once |
-| Windows | `C:\Program Files\KoopaGit` (asks for admin rights), added to your `PATH` | `%LOCALAPPDATA%\Programs\KoopaGit` (only for you, no admin rights), any folder | Explorer extension off by default (experimental, see [Windows](#windows)); an Add/Remove Programs entry and a KoopaGit Start Menu folder with **Settings** and **About KoopaGit** |
+| Windows | `C:\Program Files\KoopaGit` (asks for admin rights), added to your `PATH` | `%LOCALAPPDATA%\Programs\KoopaGit` (only for you, no admin rights), any folder | Explorer extension off by default (experimental, see [Windows](#windows)); an Add/Remove Programs entry and a KoopaGit Start Menu folder with **KoopaGit**, **Settings** and **About KoopaGit** |
 
 On Windows, the Add/Remove Programs entry and the Start Menu folder are for
 every user when you install into Program Files, and only for you when you

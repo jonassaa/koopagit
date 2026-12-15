@@ -79,6 +79,8 @@ case $platform in
         cp "$root/integrations/nautilus/install.sh" "$root/integrations/nautilus/koopagit_nautilus.py" \
             "$dir/integrations/nautilus/"
         cp "$root"/integrations/nautilus/emblems/*.svg "$dir/integrations/nautilus/emblems/"
+        mkdir -p "$dir/assets/logo"
+        cp "$root/assets/logo/koopagit-logo.svg" "$dir/assets/logo/"
         cp "$root/install.sh" "$dir/"
         ;;
 esac
@@ -110,6 +112,7 @@ case $platform in
     linux-x86_64)
         files="$files install.sh bin/koopagit-shell bin/koopagit-proc bin/koopagit-merge bin/koopagit-askpass"
         files="$files integrations/nautilus/install.sh integrations/nautilus/koopagit_nautilus.py"
+        files="$files assets/logo/koopagit-logo.svg"
         for f in "$root"/integrations/nautilus/emblems/*.svg; do
             files="$files integrations/nautilus/emblems/$(basename "$f")"
         done
