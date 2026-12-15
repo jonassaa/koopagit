@@ -26,12 +26,23 @@ pub(super) fn connect(path: &Path) -> std::io::Result<UnixStream> {
     UnixStream::connect(path)
 }
 
-/// Only Windows needs leave for the window to come forward.
+/// Only Windows needs a permission for the window to come forward.
 pub(super) fn allow_foreground() {}
 
 pub(super) struct Server {
     path: PathBuf,
     stop: Arc<AtomicBool>,
+    /// The socket file's device and inode, so stopping removes only this
+    /// server's file and not one a later window made in its place.
+    file: (u64, u64),
+}
+
+/// The device and inode of the file at `path`.
+fn file_id(path: &Path) -> Option<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::symlink_metadata(path)
+        .ok()
+        .map(|m| (m.dev(), m.ino()))
 }
 
 impl Server {
@@ -55,6 +66,9 @@ impl Server {
             let _ = std::fs::remove_file(path);
             return Err(ListenError::Unavailable);
         }
+        let Some(file) = file_id(path) else {
+            return Err(ListenError::Unavailable);
+        };
         let stop = Arc::new(AtomicBool::new(false));
         {
             let stop = stop.clone();
@@ -73,6 +87,7 @@ impl Server {
         Ok(Server {
             path: path.to_owned(),
             stop,
+            file,
         })
     }
 
@@ -80,7 +95,9 @@ impl Server {
     pub(super) fn stop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
         // Wakes the accept loop, which then ends.
-        let _ = UnixStream::connect(&self.path);
-        let _ = std::fs::remove_file(&self.path);
+        if file_id(&self.path) == Some(self.file) {
+            let _ = UnixStream::connect(&self.path);
+            let _ = std::fs::remove_file(&self.path);
+        }
     }
 }

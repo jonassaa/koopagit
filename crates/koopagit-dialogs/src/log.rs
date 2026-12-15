@@ -1561,6 +1561,9 @@ struct State {
     mode: RefMode,
     repo_state: RepoState,
     highlight: Option<String>,
+    /// The commit a tab kept when a person left it (empty: the working-tree
+    /// row); the first load after coming back selects it.
+    kept: Option<String>,
     /// Row whose menu was built with Shift held (not observable; always false).
     shift: bool,
     /// The repository's `bugtraq.*`, read with the first history load that lands.
@@ -2036,6 +2039,11 @@ impl Tabs {
         let Some(d) = self.dlg.upgrade() else {
             return false;
         };
+        // A window that was closed while other windows keep the process
+        // running takes no tab.
+        if !d.window().is_visible() {
+            return false;
+        }
         if !self.open(LogTab::launched(&req.root, &paths, inv)) {
             return false;
         }
@@ -2533,10 +2541,8 @@ fn bind(dlg: &LogDialog, ctx: &mut Context, view: Option<&KeptView>) -> DialogRe
         history: VecDeque::new(),
         mode,
         repo_state: repo.state(),
-        // The commit the tab kept, or `/rev`, which may be any revision
-        // expression: select the commit it names.
-        highlight: view.and_then(|v| v.commit.clone()).or_else(|| {
-            let r = inv.get("rev")?;
+        // `/rev` may be any revision expression; select the commit it names.
+        highlight: inv.get("rev").and_then(|r| {
             repo.git()
                 .run([
                     "rev-parse",
@@ -2547,6 +2553,7 @@ fn bind(dlg: &LogDialog, ctx: &mut Context, view: Option<&KeptView>) -> DialogRe
                 .ok()
                 .map(|id| id.trim().to_owned())
         }),
+        kept: view.and_then(|v| v.commit.clone()),
         shift: false,
         bugtraq: None,
         upstreams: Upstreams::new(),
@@ -3287,9 +3294,11 @@ fn bind(dlg: &LogDialog, ctx: &mut Context, view: Option<&KeptView>) -> DialogRe
             let row = match after {
                 After::SelectFirst => 0,
                 After::RestoreRow => {
+                    let kept = state.borrow_mut().kept.take();
                     let st = state.borrow();
-                    // An empty id is the working-tree row; a highlight that
-                    // is not listed falls back to HEAD.
+                    // The commit a tab kept, when it is listed; otherwise
+                    // the highlighted or HEAD row. An empty id is the
+                    // working-tree row.
                     let find = |t: &String| {
                         st.visible.iter().position(|&i| {
                             let id = &st.entries[i].id;
@@ -3300,10 +3309,15 @@ fn bind(dlg: &LogDialog, ctx: &mut Context, view: Option<&KeptView>) -> DialogRe
                             }
                         })
                     };
-                    st.highlight
-                        .as_ref()
+                    kept.as_ref()
                         .and_then(find)
-                        .or_else(|| st.head.as_ref().and_then(find))
+                        .or_else(|| {
+                            st.highlight
+                                .clone()
+                                .or(st.head.clone())
+                                .as_ref()
+                                .and_then(find)
+                        })
                         .unwrap_or(0)
                 }
             };
@@ -4713,6 +4727,7 @@ mod tests {
             mode: RefMode::Head,
             repo_state: RepoState::default(),
             highlight: None,
+            kept: None,
             shift: false,
             bugtraq: None,
             upstreams: Upstreams::new(),
@@ -5060,6 +5075,7 @@ mod tests {
             mode: RefMode::Head,
             repo_state: RepoState::default(),
             highlight: None,
+            kept: None,
             shift: false,
             bugtraq: None,
             upstreams: Upstreams::new(),

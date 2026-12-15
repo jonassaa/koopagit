@@ -313,6 +313,20 @@ mod tests {
         assert_eq!(send_to(&settings, &request()), Sent::NoWindow);
         let _listener = listen_at(&settings, |_| true).unwrap();
         assert_eq!(send_to(&settings, &request()), Sent::Accepted);
+        // A stopped server whose file another window replaced leaves that
+        // file alone.
+        let other = dir.path().join("other");
+        std::fs::create_dir(&other).unwrap();
+        let other_settings = other.join("settings.ini");
+        let replaced = listen_at(&other_settings, |_| true).unwrap();
+        let other_sock = other.join("log-window.sock");
+        std::fs::remove_file(&other_sock).unwrap();
+        let newer = listen_at(&other_settings, |_| true).unwrap();
+        drop(replaced);
+        assert!(other_sock.exists(), "the newer window's socket stays");
+        assert_eq!(send_to(&other_settings, &request()), Sent::Accepted);
+        drop(newer);
+        assert!(!other_sock.exists());
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(
             std::fs::metadata(&sock).unwrap().permissions().mode() & 0o777,
