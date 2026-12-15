@@ -97,6 +97,7 @@ fn command() -> Command {
              Use --wait to wait until it closes.\n\n\
              TortoiseGitProc's syntax is also accepted:\n  \
              koopagit /command:log /path:.\n\n\
+             Run 'koopagit' without arguments inside a repository to open its log.\n\n\
              See 'koopagit help <command>' for a command's options.",
         )
         .arg(
@@ -930,6 +931,22 @@ mod tests {
             parse(["lfslock", "--force", "x"]).unwrap_err().kind(),
             ErrorKind::UnknownArgument
         );
+    }
+
+    #[test]
+    fn log_alone_has_no_path_so_it_probes_the_current_folder() {
+        let inv = parse(["log"]).unwrap();
+        assert_eq!(inv.command, "log");
+        assert_eq!(inv.get("path"), None);
+    }
+
+    #[test]
+    fn help_says_what_the_bare_command_does() {
+        let help = command().render_long_help().to_string();
+        let bare = "Run 'koopagit' without arguments inside a repository to open its log.";
+        let last = "See 'koopagit help <command>' for a command's options.";
+        let (a, b) = (help.find(bare).expect("bare paragraph"), help.find(last));
+        assert!(b.is_some_and(|b| a < b));
     }
 
     #[test]
