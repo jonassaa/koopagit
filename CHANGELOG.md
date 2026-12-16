@@ -7,6 +7,16 @@ and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-16
+
+### Changed
+
+- The landing page has a side column with the KoopaGit logo, version and the
+  **Open repository...**, **Settings** and **Close** buttons. Each recent
+  repository shows its folder name, current branch, when it was last opened
+  and its full path, and a first launch shows an invitation to open a
+  repository.
+
 ### Fixed
 
 - `install.ps1 -PauseAtEnd` waits for Enter once when it downloads a release,
@@ -111,7 +121,8 @@ is listed in `SHA256SUMS`.
   status), keeps a bounded status cache, sends folders and selections of any
   size on standard input, and clears a badge whose file no longer has one.
 
-[Unreleased]: https://github.com/jonassaa/koopagit/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/jonassaa/koopagit/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/jonassaa/koopagit/releases/tag/v0.4.0
 [0.3.0]: https://github.com/jonassaa/koopagit/releases/tag/v0.3.0
 [0.2.0]: https://github.com/jonassaa/koopagit/releases/tag/v0.2.0
 [0.1.0]: https://github.com/jonassaa/koopagit/releases/tag/v0.1.0
