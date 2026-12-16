@@ -3636,10 +3636,12 @@ dependencies = [
  "koopagit-ui",
  "koopagit-ui-commit",
  "koopagit-ui-common",
+ "koopagit-ui-diff",
  "koopagit-ui-files",
  "koopagit-ui-log",
  "koopagit-ui-refbrowse",
  "koopagit-ui-refs",
+ "koopagit-ui-remote",
  "libc",
  "md-5",
  "regex",
@@ -3723,6 +3725,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "koopagit-ui-diff"
+version = "0.3.0"
+dependencies = [
+ "koopagit-ui-common",
+ "slint",
+ "slint-build",
+]
+
+[[package]]
 name = "koopagit-ui-files"
 version = "0.3.0"
 dependencies = [
@@ -3751,6 +3762,15 @@ dependencies = [
 
 [[package]]
 name = "koopagit-ui-refs"
+version = "0.3.0"
+dependencies = [
+ "koopagit-ui-common",
+ "slint",
+ "slint-build",
+]
+
+[[package]]
+name = "koopagit-ui-remote"
 version = "0.3.0"
 dependencies = [
  "koopagit-ui-common",
