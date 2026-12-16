@@ -1,13 +1,8 @@
 // CFileDiffDlg (IDD_DIFFFILES): caption "Changed Files".
 import { Button, LineEdit, GroupBox, VerticalBox, HorizontalBox, TextEdit } from "std-widgets.slint";
-import { FileList, FileRow, FileColumn, LinkLabel } from "common.slint";
-import { DialogKeys } from "keys.slint";
-import { EditCombo, KeyMenu } from "remote_widgets.slint";
-import { KoopaWindow } from "window.slint";
-import { Theme } from "theme.slint";
-import { Splitter } from "splitter.slint";
-import { DiffPane, DiffPaneView } from "diffpane.slint";
-import { PatchPane, PatchPaneView } from "patchpane.slint";
+import { FileList, FileRow, FileColumn, LinkLabel, DialogKeys, EditCombo, KoopaWindow, Theme, Splitter, DiffPane, DiffPaneView, PatchPane, PatchPaneView } from "@koopagit_ui_common";
+// KeyMenu is a PopupWindow, which the library cannot export (see lib.slint).
+import { KeyMenu } from "../../koopagit-ui-common/ui/remote_widgets.slint";
 
 export component FileDiffDialog inherits KoopaWindow {
     // File, Extension, Action and the line counts (fixed, no chooser).

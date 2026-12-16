@@ -1,8 +1,12 @@
 //! Slint dialogs for KoopaGit, modelled on TortoiseProc's.
 
-// The Slint components live in their own crate so editing this one doesn't
-// recompile the generated code.
+// The Slint components live in their own crates so editing this one doesn't
+// recompile the generated code, and so no single compile needs too much memory
+// (see docs/ui-crates.md). The shared globals and structs are one Rust type,
+// defined in koopagit-ui-common.
 pub use koopagit_ui::*;
+pub use koopagit_ui_common::*;
+pub use koopagit_ui_log::*;
 
 pub mod about;
 pub mod afterfetch;

@@ -1,9 +1,6 @@
 // CResetDlg (IDD_RESET): caption "Reset".
 import { Button, LineEdit, GroupBox, VerticalBox, HorizontalBox } from "std-widgets.slint";
-import { ChooseVersion, Radio } from "choose.slint";
-import { DialogKeys } from "keys.slint";
-import { KoopaWindow } from "window.slint";
-import { Theme } from "theme.slint";
+import { ChooseVersion, Radio, DialogKeys, KoopaWindow, Theme } from "@koopagit_ui_common";
 
 export component ResetDialog inherits KoopaWindow {
     in property <string> dialog-title: "Reset - KoopaGit";

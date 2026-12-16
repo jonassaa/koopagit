@@ -1,10 +1,6 @@
 // CExportDlg (IDD_EXPORT, "Export") and CFormatPatchDlg (IDD_FORMAT_PATCH, "Format Patch").
 import { Button, CheckBox, LineEdit, GroupBox, VerticalBox, HorizontalBox, SpinBox } from "std-widgets.slint";
-import { ChooseVersion, Radio } from "choose.slint";
-import { EditCombo } from "remote_widgets.slint";
-import { NoticeBar } from "msgbox.slint";
-import { KoopaWindow } from "window.slint";
-import { DialogKeys } from "keys.slint";
+import { ChooseVersion, Radio, EditCombo, NoticeBar, KoopaWindow, DialogKeys } from "@koopagit_ui_common";
 
 export component ExportDialog inherits KoopaWindow {
     in property <string> dialog-title: "Export - KoopaGit";

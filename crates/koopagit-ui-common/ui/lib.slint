@@ -1,0 +1,36 @@
+// The entry file of the `koopagit_ui_common` Slint library (see docs/ui-crates.md).
+//
+// Other UI crates import from "@koopagit_ui_common", never from these files by a
+// relative path. The globals and structs exported here are then one Rust type,
+// defined in koopagit-ui-common, in every crate. A crate's root .slint file must
+// itself import each shared global and struct its dialogs use; otherwise the
+// crate quietly gets its own copy of the type.
+
+// Globals.
+export { Theme } from "theme.slint";
+export { KeyboardPrefs } from "keys.slint";
+export { Colors, FileListBridge } from "common.slint";
+export { ViewerStyle, ViewerKeys, SyntaxColors, DiffPane } from "diffpane.slint";
+export { PatchPane } from "patchpane.slint";
+
+// Structs.
+export { FileRow, FileColumn } from "common.slint";
+export { MenuLeaf, MenuSub, MenuBlock } from "dynmenu.slint";
+export { DiffRow, TextSpan, Seg, RulerMark } from "diffpane.slint";
+export { UDiffLine } from "patchpane.slint";
+
+// Widgets. Each crate that uses one compiles it from this source.
+export { KoopaWindow } from "window.slint";
+export { DialogKeys, SpaceActivate } from "keys.slint";
+export { NoticeBar } from "notice.slint";
+export { DynMenuArea } from "dynmenu.slint";
+export { Splitter } from "splitter.slint";
+export { ListHeader, HeaderText, SortHeaderCell, RowBackground, Panel, PopupPanel, LinkLabel, FileList, MessageEdit } from "common.slint";
+export { MonoText, DiffPaneView } from "diffpane.slint";
+export { PatchPaneView } from "patchpane.slint";
+export { EditCombo, ListCombo, TriCheck, PickMenuButton } from "remote_widgets.slint";
+// KeyMenu inherits PopupWindow, and library mode makes every exported widget a
+// top-level component, which a PopupWindow cannot be. Its users import it from
+// "../../koopagit-ui-common/ui/remote_widgets.slint" instead. Its Theme is still
+// the library's: the compiler matches every library global by name.
+export { Radio, ChooseVersion } from "choose.slint";

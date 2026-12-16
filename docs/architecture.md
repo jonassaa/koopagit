@@ -6,6 +6,9 @@ crates/koopagit-core       git/domain library (no GUI/OS deps): gix status/log, 
 crates/koopagit-shell      platform-independent shell logic: ITEMIS flags, menu table,
                            overlays, path filters; plus the `koopagit-shell` helper binary
 crates/koopagit-dialogs    Slint dialogs (modelled on TortoiseProc's)
+crates/koopagit-ui         the dialogs' Slint markup, compiled to Rust (all but the Log dialog)
+crates/koopagit-ui-common  the shared Slint files: theme, widgets, globals, structs (docs/ui-crates.md)
+crates/koopagit-ui-log     the Log, Statistics and Notes dialogs' Slint markup
 crates/koopagit-proc       the launcher: `koopagit-proc /command:<name> /path:<p>`,
                            or `koopagit <command> [options] [path...]`
 crates/koopagit-explorer   Windows Explorer COM extension (empty elsewhere)

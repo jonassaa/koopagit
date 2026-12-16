@@ -1,13 +1,8 @@
 // CSyncDlg (IDD_SYNC): caption "Git Synchronization".
 import { Button, CheckBox, ComboBox, LineEdit, ListView, TabWidget, TextEdit, VerticalBox, HorizontalBox, Palette } from "std-widgets.slint";
-import { EditCombo, KeyMenu } from "remote_widgets.slint";
-import { DialogKeys } from "keys.slint";
-import { NoticeBar } from "msgbox.slint";
-import { DynMenuArea, MenuBlock } from "dynmenu.slint";
-import { FileList, FileRow, FileColumn } from "common.slint";
-import { KoopaWindow } from "window.slint";
-import { Theme } from "theme.slint";
-import { HeaderText, ListHeader, RowBackground } from "common.slint";
+import { EditCombo, DialogKeys, NoticeBar, DynMenuArea, MenuBlock, FileList, FileRow, FileColumn, KoopaWindow, Theme, HeaderText, ListHeader, RowBackground } from "@koopagit_ui_common";
+// KeyMenu is a PopupWindow, which the library cannot export (see lib.slint).
+import { KeyMenu } from "../../koopagit-ui-common/ui/remote_widgets.slint";
 
 export struct SyncCommit {
     id: string,

@@ -1,10 +1,6 @@
 // CPushDlg (IDD_PUSH): caption "Push".
 import { Button, CheckBox, ComboBox, GroupBox, VerticalBox, HorizontalBox, Palette } from "std-widgets.slint";
-import { EditCombo, PickMenuButton } from "remote_widgets.slint";
-import { NoticeBar } from "msgbox.slint";
-import { DialogKeys } from "keys.slint";
-import { Radio } from "choose.slint";
-import { KoopaWindow } from "window.slint";
+import { EditCombo, PickMenuButton, NoticeBar, DialogKeys, Radio, KoopaWindow } from "@koopagit_ui_common";
 
 export component PushDialog inherits KoopaWindow {
     in property <string> dialog-title: "Push";

@@ -1,13 +1,7 @@
 // Viewer windows: TortoiseGitMerge (2-way diff, conflict editor),
 // TortoiseGitUDiff (unified diff) and TortoiseGitBlame.
 import { Button, ListView, TextEdit, VerticalBox, HorizontalBox, Palette } from "std-widgets.slint";
-import { NoticeBar } from "msgbox.slint";
-import { DynMenuArea, MenuBlock } from "dynmenu.slint";
-import { KoopaWindow } from "window.slint";
-import { Theme } from "theme.slint";
-import { ViewerStyle, ViewerKeys, MonoText, DiffRow, TextSpan, Seg, RulerMark, DiffPane, DiffPaneView } from "diffpane.slint";
-import { UDiffLine } from "patchpane.slint";
-export { ViewerStyle, DiffRow, TextSpan, Seg, RulerMark, DiffPane, UDiffLine }
+import { NoticeBar, DynMenuArea, MenuBlock, KoopaWindow, Theme, ViewerStyle, ViewerKeys, MonoText, DiffRow, TextSpan, Seg, RulerMark, DiffPane, DiffPaneView, UDiffLine } from "@koopagit_ui_common";
 
 export component DiffViewer inherits KoopaWindow {
     in property <string> dialog-title: "KoopaGitMerge";

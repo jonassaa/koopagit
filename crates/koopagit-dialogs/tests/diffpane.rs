@@ -8,7 +8,7 @@ use slint::ComponentHandle;
 use slint::platform::{PointerEventButton, WindowEvent};
 
 slint::slint! {
-    import { Splitter } from "../koopagit-ui/ui/splitter.slint";
+    import { Splitter } from "../koopagit-ui-common/ui/splitter.slint";
     export component SplitterHost inherits Window {
         width: 1000px;
         height: 400px;

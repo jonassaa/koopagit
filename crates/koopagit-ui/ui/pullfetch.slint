@@ -1,11 +1,6 @@
 // CPullFetchDlg (IDD_PULLFETCH): caption "Pull" or "Fetch".
 import { Button, CheckBox, ComboBox, GroupBox, LineEdit, VerticalBox, HorizontalBox } from "std-widgets.slint";
-import { EditCombo, TriCheck } from "remote_widgets.slint";
-import { NoticeBar } from "msgbox.slint";
-import { DialogKeys, SpaceActivate } from "keys.slint";
-import { Radio } from "choose.slint";
-import { KoopaWindow } from "window.slint";
-import { Theme } from "theme.slint";
+import { EditCombo, TriCheck, NoticeBar, DialogKeys, SpaceActivate, Radio, KoopaWindow, Theme } from "@koopagit_ui_common";
 
 export component PullFetchDialog inherits KoopaWindow {
     in property <string> dialog-title: "Pull";

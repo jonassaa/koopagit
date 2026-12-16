@@ -2,7 +2,7 @@
 //!
 //! Menu *content* is decided here, in pure functions that mirror upstream
 //! TortoiseGit's conditions (see `docs/spec/spec-menus.md`). Slint only renders
-//! it: `ui/dynmenu.slint` (in `koopagit-ui`) repeats a fixed number of
+//! it: `ui/dynmenu.slint` (in `koopagit-ui-common`) repeats a fixed number of
 //! [`Block`]s, because a Slint `for` can repeat only one element type. [`pack`]
 //! turns a flat entry list into those blocks.
 //!
@@ -380,7 +380,7 @@ mod tests {
     fn dynmenu_slint_is_generated() {
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../koopagit-ui/ui/dynmenu.slint"
+            "/../koopagit-ui-common/ui/dynmenu.slint"
         );
         let expected = slint_template();
         if std::env::var_os("KOOPAGIT_REGEN_DYNMENU").is_some() {
@@ -392,7 +392,7 @@ mod tests {
             .replace("\r\n", "\n");
         assert!(
             actual == expected,
-            "koopagit-ui/ui/dynmenu.slint is stale; rerun with KOOPAGIT_REGEN_DYNMENU=1"
+            "koopagit-ui-common/ui/dynmenu.slint is stale; rerun with KOOPAGIT_REGEN_DYNMENU=1"
         );
     }
 }

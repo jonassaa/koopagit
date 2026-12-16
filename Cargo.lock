@@ -3634,6 +3634,8 @@ dependencies = [
  "koopagit-core",
  "koopagit-shell",
  "koopagit-ui",
+ "koopagit-ui-common",
+ "koopagit-ui-log",
  "libc",
  "md-5",
  "regex",
@@ -3694,6 +3696,24 @@ dependencies = [
 name = "koopagit-ui"
 version = "0.3.0"
 dependencies = [
+ "koopagit-ui-common",
+ "slint",
+ "slint-build",
+]
+
+[[package]]
+name = "koopagit-ui-common"
+version = "0.3.0"
+dependencies = [
+ "slint",
+ "slint-build",
+]
+
+[[package]]
+name = "koopagit-ui-log"
+version = "0.3.0"
+dependencies = [
+ "koopagit-ui-common",
  "slint",
  "slint-build",
 ]

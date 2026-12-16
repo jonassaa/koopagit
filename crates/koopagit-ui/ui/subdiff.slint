@@ -1,9 +1,8 @@
 // CSubmoduleDiffDlg (IDD_DIFFSUBMODULE, "Submodule Diff").
 import { Button, GroupBox, VerticalBox, HorizontalBox, Palette } from "std-widgets.slint";
-import { DialogKeys } from "keys.slint";
-import { KeyMenu } from "remote_widgets.slint";
-import { KoopaWindow } from "window.slint";
-import { Theme } from "theme.slint";
+import { DialogKeys, KoopaWindow, Theme } from "@koopagit_ui_common";
+// KeyMenu is a PopupWindow, which the library cannot export (see lib.slint).
+import { KeyMenu } from "../../koopagit-ui-common/ui/remote_widgets.slint";
 
 // A read-only edit control whose colours `OnCtlColor` may set.
 component Field inherits Rectangle {

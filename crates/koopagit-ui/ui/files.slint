@@ -1,12 +1,7 @@
 // File-operation dialogs: Add, Revert, Resolve (shared file-list dialog), Clean,
 // Ignore, Working Tree (Check for modifications), Git Init and a simple input box.
 import { Button, CheckBox, LineEdit, GroupBox, VerticalBox, HorizontalBox, Palette } from "std-widgets.slint";
-import { FileList, FileRow, FileColumn, LinkLabel } from "common.slint";
-import { Radio } from "choose.slint";
-import { NoticeBar } from "msgbox.slint";
-import { KoopaWindow } from "window.slint";
-import { DialogKeys } from "keys.slint";
-import { Theme } from "theme.slint";
+import { FileList, FileRow, FileColumn, LinkLabel, Radio, NoticeBar, KoopaWindow, DialogKeys, Theme } from "@koopagit_ui_common";
 
 // IDD_ADD / IDD_REVERT / IDD_RESOLVE.
 export component FileListDialog inherits KoopaWindow {

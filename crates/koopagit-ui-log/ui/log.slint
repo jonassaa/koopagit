@@ -1,14 +1,6 @@
 // CLogDlg (IDD_LOGMESSAGE): caption "Log Messages".
 import { Button, CheckBox, ComboBox, LineEdit, TextEdit, ListView, ScrollView, VerticalBox, HorizontalBox, Palette } from "std-widgets.slint";
-import { FileList, FileRow, FileColumn, Colors, ListHeader, HeaderText, RowBackground, Panel, PopupPanel } from "common.slint";
-import { Theme } from "theme.slint";
-import { NoticeBar } from "msgbox.slint";
-import { DynMenuArea, MenuBlock } from "dynmenu.slint";
-import { KoopaWindow } from "window.slint";
-import { DialogKeys } from "keys.slint";
-import { Splitter } from "splitter.slint";
-import { DiffPane, DiffPaneView } from "diffpane.slint";
-import { TriCheck } from "remote_widgets.slint";
+import { FileList, FileRow, FileColumn, Colors, ListHeader, HeaderText, RowBackground, Panel, PopupPanel, Theme, NoticeBar, DynMenuArea, MenuBlock, KoopaWindow, DialogKeys, Splitter, DiffPane, DiffPaneView, TriCheck } from "@koopagit_ui_common";
 
 export struct RefChip {
     name: string,

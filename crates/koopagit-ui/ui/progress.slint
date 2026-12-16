@@ -1,10 +1,7 @@
 // CProgressDlg: runs one or more git commands, streams their output and offers
 // post-command buttons (TortoiseProc/ProgressDlg.cpp).
 import { Button, TextEdit, VerticalBox, HorizontalBox, Palette } from "std-widgets.slint";
-import { DialogKeys } from "keys.slint";
-import { KoopaWindow } from "window.slint";
-import { Theme } from "theme.slint";
-import { Colors } from "common.slint";
+import { DialogKeys, KoopaWindow, Theme, Colors } from "@koopagit_ui_common";
 
 export component ProgressDialog inherits KoopaWindow {
     in property <string> dialog-title: "Git command progress";

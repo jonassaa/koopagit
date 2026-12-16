@@ -108,6 +108,44 @@ fn file_list_keys_drive_selection_checks_and_activation() {
     assert_eq!(cancel.get(), 1);
 }
 
+/// Installs a file-list menu for list `list_id` on any dialog's
+/// `FileListBridge`, and moves the list's selection down one row through it.
+fn select_first_row(bridge: &FileListBridge<'_>, list_id: i32, model: &Rc<VecModel<FileRow>>) {
+    let dir = tempfile::tempdir().unwrap();
+    let items = vec![item("a.txt", Action::Modified)];
+    let menu = FileListMenu::new(
+        FileListEnv::working_tree(list_id, dir.path(), PopMask::ADD_DLG, "Add"),
+        FileListHost {
+            items: Box::new(move || items.clone()),
+            model: model.clone(),
+            refresh: Box::new(|| {}),
+            columns: Rc::new(VecModel::default()),
+            resort: Box::new(|| {}),
+        },
+    );
+    FileListMenu::install(bridge, std::slice::from_ref(&menu));
+    assert_eq!(bridge.invoke_key(list_id, 1, false), 0);
+    assert_eq!(menu.selected_rows(), [0]);
+}
+
+#[test]
+fn log_and_commit_share_the_file_list_types() {
+    // The Log dialog lives in koopagit-ui-log and the Commit dialog in
+    // koopagit-ui; both use koopagit-ui-common's FileRow and FileListBridge,
+    // so one model and one install path serve both.
+    init();
+    let model = Rc::new(VecModel::from(vec![to_row(
+        &item("a.txt", Action::Modified),
+        &HashMap::new(),
+    )]));
+    let log = LogDialog::new().unwrap();
+    log.set_files(ModelRc::from(model.clone()));
+    select_first_row(&log.global::<FileListBridge>(), 1, &model);
+    let commit = CommitDialog::new().unwrap();
+    commit.set_rows(ModelRc::from(model.clone()));
+    select_first_row(&commit.global::<FileListBridge>(), 0, &model);
+}
+
 #[test]
 fn file_list_routes_copy_and_delete_to_the_bridge() {
     init();
