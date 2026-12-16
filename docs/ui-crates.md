@@ -152,6 +152,13 @@ while kill -0 "$cargo_pid" 2>/dev/null; do
 done | sort -n | tail -n 1
 ```
 
+For the release build, `cargo build --release --timings` writes a report to
+`target/cargo-timings/` that gives the start and the end of each compile, which
+shows what runs at the same time. The wrapper's log gives the time and the
+peak memory of each compile, and the loop above gives the whole build's peak.
+Run the build under that loop, as one command that starts cargo in the
+background.
+
 A one-second sample can miss a short spike. The large compiles last tens of
 seconds, so it does not miss them. Resident memory counts a page shared by two
 processes twice.
@@ -592,3 +599,192 @@ the crates one by one, and those are not affected.
 - The Log crate and the common crate are unchanged by this split. Their numbers
   on this machine match the base's (Log 2631 MB and 2630 MB, common 598 MB and
   599 MB), so the spread between two runs is small here.
+
+## 8. The release profile
+
+The release build of `koopagit-dialogs` and of the programs that link it was
+reported as slow (issue #196). This section records where the time and the
+memory of the release build go, which profile settings were tried, and why the
+profile stays as it is. The workspace has no `[profile.release]` section: every
+crate builds at `opt-level = 3` with 16 code units.
+
+The owner's direction was that memory matters more than time, and that the
+optimisation level stays. So no setting was changed. What the tables show is
+that no setting at `opt-level = 3` lowers the memory of the release build.
+What holds the memory down is the size of each UI crate's generated code, which
+is what the split of sections 1 to 6 did.
+
+### What made the release build slow
+
+Measured on a machine with 16 cores, 125 GB and the `fluent` style: an AMD
+Ryzen 9 9950X3D, Ubuntu 24.04.5 on WSL2, rustc 1.100.1, on commit `459bc45`,
+with `-j3`. The command is the one of `scripts/package-release.sh` for the host
+(section 2), with `--timings`.
+
+- The whole clean build took 416 s. The ten UI crates ran between 171 s and 398 s
+  on the clock, and added up to 517 s of compiler time. Each spends 75 to 80% of
+  its time in code generation. A phase profile of `koopagit-ui-remote`
+  (`-Z time-passes`) shows 27.3 s in all: about 11 s in the front end, 5.3 s in
+  LLVM's optimisation passes and 10.4 s in the ThinLTO step that joins the 16
+  code units.
+- **`koopagit-dialogs` is not the slow compile.** It took 33 s. It starts at
+  380 s, while the last UI crates still compile, because cargo starts a crate
+  when the metadata of its dependencies is ready, before their code generation
+  ends. Only 19 s of the build came after the last UI crate.
+- The four programs take 0.6 to 2.7 s each. Making a program link fewer dialogs
+  would save at most that.
+- **This explains the 13 minutes in the issue.** Run 49779665505 of the
+  Release workflow was before the split. Cargo prints "Compiling
+  koopagit-dialogs" while the rest of `koopagit-ui` is still compiling, so the
+  span from that line to "Finished" held that compile as well.
+
+### Where the memory goes
+
+- The whole build's peak, summed over every process under `cargo` once a
+  second (section 2), was 5075 MB on that machine. The runner has 7 GB. The
+  largest single compile was the Log crate at 2.2 GB, then `koopagit-ui-diff`
+  at 1.9 GB. `koopagit-dialogs` needed 1.2 GB.
+- In the phase profile of `koopagit-ui-remote` the memory is already 1.5 GB
+  when code generation starts, and the peak of the compile is 1.47 GB. The peak
+  is the front end of rustc working on the generated code (type checking, MIR
+  and monomorphisation), not LLVM. The same holds for the other UI crates,
+  whose peak does not change with the settings below.
+
+### The settings tried
+
+These runs are from the same machine and commit as above. Each rebuilds only
+the KoopaGit crates (the ten UI crates, `koopagit-dialogs` and the programs),
+with the external crates already built, so their wall times are not the time of
+a whole build. The setting was given on the command line, with
+`--config profile.release.package.<name>.<key>=<value>`, for the ten UI crates,
+and for `koopagit-dialogs` too where the row says so. The date is 2026-12-16.
+
+| Setting | Applied to | Wall time | UI crates' compile time, added up | Largest UI compile's peak | `koopagit-dialogs` |
+|---|---|---|---|---|---|
+| Today: `opt-level = 3`, 16 code units | none | 206.7 s | 517 s | 2236 MB | 32.4 s |
+| `opt-level = 2` | UI and dialogs | 211.8 s | 486 s | 2218 MB | 32.2 s |
+| `opt-level = 1` | UI and dialogs | 179.5 s | 445 s | 2184 MB | 38.2 s |
+| `opt-level = "s"` | UI and dialogs | 166.6 s | 417 s | 2180 MB | 28.5 s |
+| `opt-level = 3`, `codegen-units = 1` | UI and dialogs | 201.9 s | 441 s | 2751 MB | 55.7 s |
+| `opt-level = "s"`, `codegen-units = 1` | UI and dialogs | 146.0 s | 333 s | 2665 MB | 35.8 s |
+| `opt-level = 0` | UI and dialogs | 67.4 s | 149 s | 2025 MB | 7.1 s |
+
+At `opt-level = 3`, with the code units of the UI crates changed. The first row
+is a clean build. The other rows rebuild only the ten UI crates,
+`koopagit-dialogs` and the programs.
+
+| `codegen-units` for the UI crates | Whole build's peak | Largest UI compile's peak | Wall time of the rebuild |
+|---|---|---|---|
+| 16 (today) | 5075 MB | 2216 MB | 415.8 s (clean build) |
+| 4 | 4832 MB | 2223 MB | 196.1 s |
+| 64 | 4749 MB | 2310 MB | 207.0 s |
+| 256 | 4770 MB | 2219 MB | 209.8 s |
+
+One more run was a clean build with `lto = "off"` for the whole release profile
+and `opt-level = "s"` on the UI crates. It took 308 s against 417 s, and the
+largest UI compile needed 2169 MB.
+
+What the tables show:
+
+- **No setting lowers the memory of the largest compile by more than 3%**,
+  except `opt-level = 0` (9% less) and `codegen-units = 1`, which raises it by
+  about 20%. The memory is in the front end, so the optimisation level and the
+  code units do not reach it.
+- Changing the code units at `opt-level = 3` moves the whole build's peak by 5
+  to 6%. The largest compile does not change, so this is the spread between
+  runs, not a lever.
+- The optimisation level mostly changes time. `"s"` saves about 20% of the UI
+  crates' compile time and `opt-level = 0` about 70%.
+- What does lower memory is less generated code in one crate. The split took
+  the whole release build's peak from 12954 MB to 5922 MB (section 3).
+
+### What was changed
+
+Nothing in the profile. For each setting, why it stays out:
+
+- **`opt-level` below 3.** The owner keeps the level. It changes time and not
+  memory.
+- **One code unit.** The largest compile needs about 20% more memory.
+- **Other code unit counts.** The largest compile stays at 2.2 to 2.3 GB.
+- **`lto = "off"`.** It changes the external crates as well, and it makes
+  `koopagit-proc` 13% larger.
+- **Settings for `koopagit-dialogs`.** It takes about 33 s, and it overlaps the
+  UI crates.
+- **Splitting `koopagit-dialogs`, or linking fewer dialogs per program.** This
+  would save at most the 19 s after the last UI crate, and under 3 s per
+  program. It would not lower the peak, which the Log crate sets.
+
+### Before and after
+
+Because nothing changed, there is one table: the release build of the
+unchanged workspace, measured again for this record. It is the build of
+section 2, from a clean target directory with `-j3`, with the wrapper and
+`--timings`, run twice. The machine is an Apple M4 Pro (14 cores, 48 GB), macOS
+27.2.1, rustc 1.99.0, with the `cupertino` style. It was measured on 2026-12-16
+on the finished branch, which equals commit `459bc45` in everything but the new
+documents. This is not the machine of the settings tables, so the two sets of
+numbers are not compared with each other.
+
+| Compile | Run 1: peak, time | Run 2: peak, time |
+|---|---|---|
+| `koopagit-ui-common` | 498 MB, 14.5 s | 479 MB, 8.7 s |
+| `koopagit-ui-log` | 2703 MB, 102.2 s | 2703 MB, 88.9 s |
+| `koopagit-ui-commit` | 1784 MB, 62.1 s | 1785 MB, 60.0 s |
+| `koopagit-ui-refs` | 1732 MB, 53.9 s | 1734 MB, 53.1 s |
+| `koopagit-ui-refbrowse` | 1633 MB, 77.2 s | 1644 MB, 55.7 s |
+| `koopagit-ui-files` | 1866 MB, 87.5 s | 1866 MB, 66.5 s |
+| `koopagit-ui-diff` | 1843 MB, 67.1 s | 1845 MB, 65.7 s |
+| `koopagit-ui-remote` | 1772 MB, 77.1 s | 1764 MB, 56.0 s |
+| `koopagit-ui-extras` | 1739 MB, 62.1 s | 1744 MB, 59.0 s |
+| `koopagit-ui` | 1590 MB, 35.0 s | 1580 MB, 44.2 s |
+| `koopagit-dialogs` | 1024 MB, 32.1 s | 1043 MB, 37.7 s |
+| `koopagit-proc` | 844 MB, 2.0 s | 851 MB, 1.8 s |
+| `koopagit-merge` | 652 MB, 0.9 s | 647 MB, 0.8 s |
+| `koopagit-askpass` | 632 MB, 0.6 s | 634 MB, 0.4 s |
+| `koopagit-shell`, the library (it has no dialogs) | 202 MB, 4.1 s | 202 MB, 2.5 s |
+| `koopagit-shell`, the program | 148 MB, 0.5 s | 146 MB, 0.4 s |
+| Largest other compile (`i_slint_compiler`) | 951 MB, 8.8 s | 951 MB, 9.0 s |
+
+| The whole build | Run 1 | Run 2 |
+|---|---|---|
+| Wall time of the command | 8 min 17 s (497 s) | 6 min 13 s (373 s) |
+| Peak memory, summed over every process under `cargo` | 5952 MB | 6113 MB |
+| The ten UI crates' compile time, added up | 639 s | 558 s |
+| `koopagit-dialogs` starts | 461 s | 332 s |
+| The last UI crate ends | 483 s | 359 s |
+| The build ends | 496 s | 372 s |
+| Time after the last UI crate | 12 s | 13 s |
+
+The compile times come from the wrapper and the start and end times from the
+`--timings` report. The sizes are rounded to 1 MB and 0.1 s.
+
+What the numbers show, against the findings above:
+
+- **`koopagit-dialogs` is not the slow compile here either.** It takes 32 to
+  38 s, and it starts 22 to 27 s before the last UI crate ends. Only 12 to 13 s
+  of the build come after that crate (19 s on the machine of the settings
+  tables). Each of the four programs takes 2.1 s or less to compile and link.
+- **The ten UI crates are the cost.** They add up to 558 to 639 s of compiler
+  time, which is more than the 517 s of the other machine for the same code,
+  and each takes 9 to 102 s.
+- **The Log crate is the largest compile.** It needs 2703 MB in both runs, and
+  then `koopagit-ui-files` needs 1866 MB and `koopagit-ui-diff` 1845 MB.
+  `koopagit-dialogs` needs about 1.0 GB. On the other machine the Log crate needed
+  2.2 GB, `koopagit-ui-diff` 1.9 GB and `koopagit-dialogs` 1.2 GB. The Log
+  crate is the largest on both machines. The sizes and the order below it differ.
+- **The whole build peaks at 5.9 to 6.1 GB with `-j3`**, which fits the 7 GB of
+  the runner with 0.9 to 1.1 GB to spare. The release build of section 3 peaked
+  at 5922 MB on the same Mac, so the three numbers agree within 4%.
+- **The two runs differ by 124 s in wall time**, and 81 s of compiler time of
+  the UI crates, with the same code and almost the same memory. The cause was
+  not looked into. A time measured once is a rough number. A memory number is
+  steady: the largest compile did not change between the runs.
+
+### What would lower memory
+
+Only a smaller Log crate. It is the largest compile in every run, and its peak
+does not change with any setting. The Log dialog is 11.2 MB of the crate's 11.9
+MB of generated code, so a change would have to be to `log.slint` itself:
+splitting the dialog or simplifying its markup. That is a design change to a
+dialog that users see, so it needs its own item. The whole build peaks at 5.1
+to 6.1 GB on the machines measured, under the 7 GB of the runner.
