@@ -482,7 +482,7 @@ TortoiseGit and follows much of its behaviour, and TortoiseGit is also licensed
 under the GPL.
 
 The diff view bundles the Cascadia Code font
-(`crates/koopagit-ui/ui/fonts/CascadiaCode-Regular.ttf`), Copyright (c) 2019 -
+(`crates/koopagit-ui-common/ui/fonts/CascadiaCode-Regular.ttf`), Copyright (c) 2019 -
 Present, Microsoft Corporation, with Reserved Font Name Cascadia Code. It is
 licensed under the SIL Open Font License, Version 1.1; see
-[crates/koopagit-ui/ui/fonts/OFL.txt](crates/koopagit-ui/ui/fonts/OFL.txt).
+[crates/koopagit-ui-common/ui/fonts/OFL.txt](crates/koopagit-ui-common/ui/fonts/OFL.txt).

@@ -1,0 +1,217 @@
+# The UI crates
+
+The dialogs' Slint markup is compiled to Rust in several crates, so that no
+single compile needs too much memory. The hosted macOS runners have 3 cores
+and 7 GB of memory, and one compile of all the markup needed 9.6 GB.
+
+| Crate | Holds |
+|---|---|
+| `koopagit-ui-common` | The shared Slint files: the theme, the window frame, the keys, the shared widgets, and every global and struct that more than one dialog uses. |
+| `koopagit-ui-log` | `log.slint`: the Log, Statistics and Notes dialogs. |
+| `koopagit-ui` | Every other dialog. |
+
+`koopagit-dialogs` depends on all three and re-exports them (`pub use
+koopagit_ui::*;` and so on), so its code reaches every type as `crate::X`.
+`koopagit-ui` and `koopagit-ui-log` depend only on `koopagit-ui-common`, so
+cargo compiles them at the same time.
+
+## 1. How the UI crates fit together
+
+The crates use Slint's library mode: the `experimental-module-builds` feature
+of `slint-build` 1.18.
+
+- `koopagit-ui-common` is built with
+  `CompilerConfiguration::as_library("koopagit_ui_common")`. Its entry file is
+  `ui/lib.slint`, which exports every shared global, struct and widget.
+- Its `Cargo.toml` has `links = "koopagit_ui_common"`. Without a `links` key,
+  cargo does not pass the library's `SLINT_LIBRARY_*` build metadata to the
+  build scripts of the crates that depend on it.
+- The library name, the `links` value and the import name are the same string,
+  `koopagit_ui_common`. The compiler looks up `DEP_<NAME>_SLINT_LIBRARY_NAME`
+  and does not replace `-`, so the name has `_` where the crate name has `-`.
+- The other UI crates import shared things with
+  `import { … } from "@koopagit_ui_common";`, never from the common crate's
+  files by a relative path.
+- **The root file rule.** Only the imports of a crate's **root** `.slint` file
+  (`dialogs.slint` in `koopagit-ui`, `log.slint` in `koopagit-ui-log`) make
+  the compiler use the library's types. When the root file imports from
+  `"@koopagit_ui_common"`, every global and struct the library exports is
+  matched by name in the whole compile. The crate then generates no code for
+  it, and its generated code uses `koopagit_ui_common::FileRow`,
+  `koopagit_ui_common::Theme` and so on. A crate whose root file does not
+  import from the library gets its own copy of each type. Slint reports no
+  error for that: the duplicate shows up later, as a type mismatch in
+  `koopagit-dialogs`. `koopagit-ui`'s `dialogs.slint` therefore imports every
+  shared global and struct by name, even where it does not use them itself.
+- **Widgets are compiled once per crate.** Components are not shared as Rust
+  types. Each crate compiles the widgets it uses (`FileList`, `DiffPaneView`,
+  `KoopaWindow`, …) from the library's `.slint` source. The common crate also
+  generates code for every widget its entry file exports, because library mode
+  keeps every exported component. That costs 1.4 MB of generated code, and it
+  compiles in under 3 seconds.
+- The feature is experimental in Slint, and a Slint update can change or
+  remove it. Check the build on each Slint update. The settings below are the
+  ones to look at first.
+
+### Adjustments to the plan
+
+- **`KeyMenu` is not exported by the library.** It inherits `PopupWindow`, and
+  library mode makes every exported widget a top-level component, which a
+  `PopupWindow` cannot be ("PopupWindow cannot be the top level"). Its four
+  users (`filediff`, `rebase`, `subdiff`, `sync`) import it from
+  `"../../koopagit-ui-common/ui/remote_widgets.slint"`. This gives no second
+  `Theme` type: the compiler loads each file once and matches every library
+  global by name in the whole compile.
+- **Images and the font** are referred to across crates by a relative path:
+  `extras.slint` and `welcome.slint` use
+  `@image-url("../../koopagit-ui-common/ui/images/…")`, and `commit.slint` and
+  `welcome.slint` import `../../koopagit-ui-common/ui/fonts/CascadiaCode-Regular.ttf`.
+- **Each crate has its own `Palette`.** Slint's `Palette` is a built-in
+  global, not a library export, so every UI crate gets its own. `KoopaWindow`
+  forces the colour scheme of the dialog crate's `Palette` for the Light and
+  Dark themes, but `Theme` lives in the common crate and sees only that
+  crate's `Palette`, which follows the system. `Theme.dark` therefore reads
+  `Theme.style` for Light and Dark, and the `Palette` only for Classic. A
+  shared global must not read `Palette` for anything a forced theme changes.
+- `NoticeBar` moved from `msgbox.slint` to the common crate's `notice.slint`.
+  `MessageBox` stays in `koopagit-ui`.
+
+## 2. How to measure
+
+`scripts/rustc-peak-rss.sh` is a `RUSTC_WRAPPER`. It runs the compiler and
+appends one line per compile to the file in `KOOPAGIT_RSS_LOG`: the crate name,
+`test` or `lib`, the peak resident memory in MB and the wall time in seconds.
+Under `cargo clippy` it measures `clippy-driver`. Give it as an absolute path,
+because cargo runs it from each package's directory.
+
+From the workspace root, with a clean target directory:
+
+```sh
+cargo clean
+RUSTC_WRAPPER="$PWD/scripts/rustc-peak-rss.sh" KOOPAGIT_RSS_LOG=/tmp/test.log \
+    cargo test --workspace --locked --no-run -j3
+
+cargo clean -p koopagit-ui -p koopagit-ui-common -p koopagit-ui-log
+RUSTC_WRAPPER="$PWD/scripts/rustc-peak-rss.sh" KOOPAGIT_RSS_LOG=/tmp/clippy.log \
+    cargo clippy --workspace --all-targets --locked -j3 -- -D warnings
+
+sort -t "$(printf '\t')" -k3 -n -r /tmp/test.log | head
+ls -l target/debug/build/koopagit-ui*/out/*.rs
+```
+
+The generated size is the size of the crate's file in its `OUT_DIR`:
+`dialogs.rs`, `lib.rs` (common) or `log.rs`.
+
+## 3. The measurements
+
+Measured on 2026-12-16 on an Apple M4 Pro (14 cores, 48 GB), macOS 27.2.1,
+rustc 1.99.0, with the `cupertino` style and `-j3`, from a clean target
+directory. The base is commit `7c96165` (main before the split). The
+generated sizes are with the `debug-info` feature, which test and clippy
+builds turn on.
+
+| Compile | Generated `.rs` | `cargo test --no-run`: peak, time | `cargo clippy`: peak, time |
+|---|---|---|---|
+| Base: `koopagit-ui` (all markup) | 60.2 MB | 9615 MB, 120.0 s | 8398 MB, 79.0 s |
+| `koopagit-ui-common` | 1.4 MB | 477 MB, 2.6 s | 370 MB, 1.2 s |
+| `koopagit-ui-log` | 11.9 MB | 2593 MB, 21.9 s | 1876 MB, 11.8 s |
+| `koopagit-ui` (the rest) | 51.7 MB | 9634 MB, 89.2 s | 7255 MB, 56.3 s |
+| Largest `koopagit-dialogs` compile, base | none | 2236 MB, 2.7 s (`no_help_button`) | 765 MB, 3.8 s (tests) |
+| Largest `koopagit-dialogs` compile, after | none | 2409 MB, 2.1 s (`no_help_button`) | 767 MB, 3.3 s (tests) |
+
+The whole `cargo test --no-run` took 3 min 48 s on the base and 3 min 7 s
+after the split. The clippy run took 2 min 13 s and 1 min 44 s.
+
+What the numbers show:
+
+- The Log crate needs 2.6 GB, more than the 1.7 GB the issue's numbers
+  predicted. The Log dialog alone is 11.2 MB of its 11.9 MB, so moving the
+  Statistics and Notes dialogs out would not help.
+- `koopagit-ui` lost 14% of its generated code. Its clippy check went down by
+  the same share, from 8.4 GB to 7.3 GB, and its compile time by a quarter. Its
+  test build's peak did not go down: it stays at about 9.6 GB. It needs 9.1 GB
+  with `-j1` and 9.7 GB with `CARGO_INCREMENTAL=0`, so neither the job count
+  nor incremental compilation explains it. Memory per MB of generated code is
+  not constant: about 220 MB per MB for crates of 7 to 12 MB, and about 190 MB
+  per MB at 50 MB.
+- The split adds code: the shared widgets are now compiled in two crates. The
+  three crates together generate 65 MB, against 60 MB before.
+
+## 4. Style
+
+The generated size of each UI crate, without `debug-info`:
+
+| Crate | `cupertino` (macOS) | `fluent` (Windows, Linux) |
+|---|---|---|
+| `koopagit-ui-common` | 1.42 MB | 1.45 MB |
+| `koopagit-ui-log` | 11.64 MB | 8.86 MB |
+| `koopagit-ui` | 50.63 MB | 39.99 MB |
+
+`fluent` makes the dialog crates about 21 to 24% smaller, so the macOS runner
+has the largest compiles. The numbers in this document are for `cupertino`.
+
+## 5. The settings that carry over
+
+Each claim was checked as the spec's Verification section says.
+
+- **`debug = false`.** The workspace `Cargo.toml` has
+  `[profile.dev.package.<name>] debug = false` for `koopagit-ui`,
+  `koopagit-ui-common` and `koopagit-ui-log`. In `cargo build --workspace -v`,
+  the compile lines of the three crates have no `-C debuginfo` flag at all.
+  The compile line of `koopagit_dialogs` has `-C debuginfo=2`.
+- **`debug-info` reaches every UI crate in tests.** `koopagit-dialogs` turns on
+  the feature of all three crates in its dev-dependencies, and the features of
+  `koopagit-ui` and `koopagit-ui-log` turn on `koopagit-ui-common/debug-info`.
+  In `cargo test --workspace --no-run -v`, the compile lines of all three
+  crates have `--cfg 'feature="debug-info"'`.
+- **No test harness.** Each crate has `[lib] test = false`, `doctest = false`
+  and `bench = false`. In `cargo test --workspace --no-run -v`, none of the
+  three crates is compiled with `--test`. In
+  `cargo clippy --workspace --all-targets -v`, each is checked once.
+
+## 6. The recommendation
+
+Split the rest of `koopagit-ui` into eight crates, grouped by `.slint` file as
+below. Each group's generated code was made with `koopagit-ui`'s build script
+from a root file that exports only that group's files, and compiled with the
+same compiler flags as `koopagit-ui`, with 3 job slots and a fresh incremental
+cache. That method gives 2798 MB for the Log crate, against 2593 MB under
+cargo, so cargo's numbers should be a little lower.
+
+The issue's per-dialog sizes were the starting point, but they do not add up
+per crate: each crate compiles the shared widgets it uses again, so a group is
+larger than the sum of its dialogs' own code. The groups' sizes were therefore
+generated and measured, not added up. At the measured 220 MB of memory per MB
+of generated code, plus about 0.2 GB, about 8 MB of generated code is the most
+a crate can hold and stay near 2 GB; the measured peaks agree with that.
+
+| Crate | `.slint` files | Generated (`cupertino`, `debug-info`) | Measured peak |
+|---|---|---|---|
+| `koopagit-ui-commit` | `commit`, `rebase` | 7.9 MB | 1804 MB |
+| `koopagit-ui-refs` | `refs`, `reset`, `worktree` | 8.3 MB | 1705 MB |
+| `koopagit-ui-refbrowse` | `refbrowse`, `subupdate`, `subadd`, `subdiff` | 7.3 MB | 1677 MB |
+| `koopagit-ui-files` | `files`, `listprogress` | 7.8 MB | 1830 MB |
+| `koopagit-ui-diff` | `filediff`, `viewers` | 7.8 MB | 1899 MB |
+| `koopagit-ui-remote` | `sync`, `push`, `pullfetch`, `clone` | 8.4 MB | 1732 MB |
+| `koopagit-ui-extras` | `extras`, `export`, `repobrowser` | 8.1 MB | 1768 MB |
+| `koopagit-ui` (what stays) | `settings`, `bugtraqtest`, `revgraph`, `welcome`, `askpass`, `progress`, `msgbox`, `applypatch` | 6.9 MB | 1505 MB |
+| `koopagit-ui-log` (done) | `log` | 11.9 MB | 2798 MB |
+
+- Every new crate stays under 2 GB. The Log crate stays at about 2.6 GB under
+  cargo. Getting it lower would mean changing `log.slint` itself.
+- `subupdate` imports `RefCheckRow` from `refbrowse.slint`, so the two stay in
+  one crate. Every group is otherwise free to change: keep each at about 8 MB
+  of `cupertino` generated code or less.
+- The groups generate 62.7 MB together, against 50.6 MB in one crate, because
+  each crate compiles the shared widgets it uses. The total compile time stays
+  about the same (the groups take 9 to 12 seconds each, against 89 seconds for
+  `koopagit-ui`), and the work spreads over the runner's 3 cores.
+- With `-j3`, cargo can run three of these compiles at the same time. Three of
+  the largest need about 5.5 GB together, or about 6.3 GB with the Log crate.
+  That fits the runner's 7 GB, but with little room.
+- Each later crate follows `koopagit-ui-log`: its own `build.rs`, `links`-free
+  `Cargo.toml`, `[lib] test = false`, `debug-info` that turns on
+  `koopagit-ui-common/debug-info`, a `debug = false` dev profile entry, a root
+  file that imports every shared global and struct from
+  `"@koopagit_ui_common"`, and a dependency and re-export in
+  `koopagit-dialogs`.

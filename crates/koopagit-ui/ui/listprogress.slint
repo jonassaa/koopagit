@@ -2,11 +2,7 @@
 // and Resolve, with a progress bar, an info text and post-command buttons
 // (TortoiseProc/GitProgressDlg.cpp, GitProgressList.cpp).
 import { Button, ListView, VerticalBox, HorizontalBox, Palette } from "std-widgets.slint";
-import { DialogKeys } from "keys.slint";
-import { KoopaWindow } from "window.slint";
-import { Theme } from "theme.slint";
-import { Colors, HeaderText, ListHeader, RowBackground } from "common.slint";
-import { DynMenuArea, MenuBlock } from "dynmenu.slint";
+import { DialogKeys, KoopaWindow, Theme, Colors, HeaderText, ListHeader, RowBackground, DynMenuArea, MenuBlock } from "@koopagit_ui_common";
 
 // `kind`: 0 plain, 1 command, 2 added, 3 error, 4 success, 5 failure.
 export struct ListProgressRow {

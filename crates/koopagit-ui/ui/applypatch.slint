@@ -1,11 +1,6 @@
 // CImportPatchDlg (IDD_APPLY_PATCH_LIST): caption "Apply Patches".
 import { Button, CheckBox, ListView, TabWidget, TextEdit, VerticalBox, HorizontalBox, Palette } from "std-widgets.slint";
-import { NoticeBar } from "msgbox.slint";
-import { Colors } from "common.slint";
-import { KoopaWindow } from "window.slint";
-import { DialogKeys } from "keys.slint";
-import { Theme } from "theme.slint";
-import { RowBackground } from "common.slint";
+import { NoticeBar, Colors, KoopaWindow, DialogKeys, Theme, RowBackground } from "@koopagit_ui_common";
 
 export struct PatchRow {
     checked: bool,

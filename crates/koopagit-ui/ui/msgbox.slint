@@ -1,8 +1,6 @@
 // TaskDialog / MessageBox replacement used outside of other dialogs.
 import { Button, VerticalBox, HorizontalBox, CheckBox } from "std-widgets.slint";
-import { DialogKeys } from "keys.slint";
-import { KoopaWindow } from "window.slint";
-import { Theme } from "theme.slint";
+import { DialogKeys, KoopaWindow } from "@koopagit_ui_common";
 
 export component MessageBox inherits KoopaWindow {
     in property <string> dialog-title: "KoopaGit";
@@ -57,27 +55,5 @@ export component MessageBox inherits KoopaWindow {
                 }
             }
         }
-    }
-}
-
-// An in-dialog question/notice bar (used where a nested modal loop is not possible).
-export component NoticeBar inherits Rectangle {
-    in property <string> text;
-    in property <[string]> buttons;
-    in property <bool> error;
-    // A warning (upstream's TTI_WARNING balloon); plain is information.
-    in property <bool> warning;
-    // An optional check box before the buttons ("Do not show again"); hidden when empty.
-    in property <string> check-text;
-    in-out property <bool> checked;
-    callback clicked(int);
-    visible: root.text != "";
-    height: root.text == "" ? 0px : layout.preferred-height;
-    background: root.error ? Theme.notice-error-bg : root.warning ? Theme.notice-warning-bg : Theme.notice-bg;
-    border-radius: Theme.modern ? 6px : 4px;
-    layout := HorizontalBox {
-        Text { text: root.text; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
-        if root.check-text != "": CheckBox { text: root.check-text; checked <=> root.checked; }
-        for b[i] in root.buttons: Button { text: b; clicked => { root.clicked(i); } }
     }
 }

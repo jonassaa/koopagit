@@ -1,7 +1,6 @@
 // SshAskPass's text box: the prompt git or ssh passed, one edit box and OK / Cancel.
 import { Button, LineEdit, VerticalBox, HorizontalBox } from "std-widgets.slint";
-import { KoopaWindow } from "window.slint";
-import { DialogKeys } from "keys.slint";
+import { KoopaWindow, DialogKeys } from "@koopagit_ui_common";
 
 export component AskPassDialog inherits KoopaWindow {
     in property <string> dialog-title;

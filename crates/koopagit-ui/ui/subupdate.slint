@@ -1,10 +1,7 @@
 // CSubmoduleUpdateDlg (IDD_SUBMODULE_UPDATE, "Submodule Update").
 import { Button, CheckBox, GroupBox, ListView, VerticalBox, HorizontalBox } from "std-widgets.slint";
-import { TriCheck } from "remote_widgets.slint";
+import { TriCheck, KoopaWindow, DialogKeys, Theme } from "@koopagit_ui_common";
 import { RefCheckRow } from "refbrowse.slint";
-import { KoopaWindow } from "window.slint";
-import { DialogKeys } from "keys.slint";
-import { Theme } from "theme.slint";
 
 export component SubmoduleUpdateDialog inherits KoopaWindow {
     in property <string> dialog-title: "Submodule Update - KoopaGit";

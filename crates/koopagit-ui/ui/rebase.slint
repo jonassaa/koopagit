@@ -1,13 +1,8 @@
 // CRebaseDlg (IDD_REBASE, caption "Rebase"; "Cherry Pick" in cherry-pick mode).
 import { Button, CheckBox, LineEdit, TextEdit, VerticalBox, HorizontalBox, ComboBox, ListView, Palette } from "std-widgets.slint";
-import { Colors } from "common.slint";
-import { NoticeBar } from "msgbox.slint";
-import { DynMenuArea, MenuBlock } from "dynmenu.slint";
-import { KoopaWindow } from "window.slint";
-import { DialogKeys, SpaceActivate } from "keys.slint";
-import { KeyMenu } from "remote_widgets.slint";
-import { Theme } from "theme.slint";
-import { HeaderText, ListHeader, RowBackground } from "common.slint";
+import { Colors, NoticeBar, DynMenuArea, MenuBlock, KoopaWindow, DialogKeys, SpaceActivate, Theme, HeaderText, ListHeader, RowBackground } from "@koopagit_ui_common";
+// KeyMenu is a PopupWindow, which the library cannot export (see lib.slint).
+import { KeyMenu } from "../../koopagit-ui-common/ui/remote_widgets.slint";
 
 export struct RebaseRow {
     action: int, // 0 Pick, 1 Squash, 2 Edit, 3 Skip

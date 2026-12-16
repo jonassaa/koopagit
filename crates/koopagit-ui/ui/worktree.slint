@@ -1,14 +1,7 @@
 // CCreateWorktreeDlg (IDD_WORKTREE_CREATE, "New Worktree") and
 // CWorktreeListDlg (IDD_WORKTREE_LIST, "Worktree List").
 import { Button, CheckBox, LineEdit, GroupBox, ListView, VerticalBox, HorizontalBox, Palette } from "std-widgets.slint";
-import { ChooseVersion } from "choose.slint";
-import { NoticeBar } from "msgbox.slint";
-import { Colors } from "common.slint";
-import { DynMenuArea, MenuBlock } from "dynmenu.slint";
-import { KoopaWindow } from "window.slint";
-import { DialogKeys } from "keys.slint";
-import { Theme } from "theme.slint";
-import { ListHeader, RowBackground, SortHeaderCell } from "common.slint";
+import { ChooseVersion, NoticeBar, Colors, DynMenuArea, MenuBlock, KoopaWindow, DialogKeys, Theme, ListHeader, RowBackground, SortHeaderCell } from "@koopagit_ui_common";
 
 export component NewWorktreeDialog inherits KoopaWindow {
     in property <string> dialog-title: "New Worktree - KoopaGit";

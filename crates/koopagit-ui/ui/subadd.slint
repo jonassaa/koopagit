@@ -1,10 +1,7 @@
 // CSubmoduleAddDlg (IDD_SUBMODULE_ADD, "Submodule Add") and
 // CRequestPullDlg (IDD_REQUESTPULL, "Request pull").
 import { Button, CheckBox, LineEdit, GroupBox, VerticalBox, HorizontalBox } from "std-widgets.slint";
-import { EditCombo } from "remote_widgets.slint";
-import { NoticeBar } from "msgbox.slint";
-import { KoopaWindow } from "window.slint";
-import { DialogKeys } from "keys.slint";
+import { EditCombo, NoticeBar, KoopaWindow, DialogKeys } from "@koopagit_ui_common";
 
 export component SubmoduleAddDialog inherits KoopaWindow {
     in property <string> dialog-title: "Submodule Add - KoopaGit";

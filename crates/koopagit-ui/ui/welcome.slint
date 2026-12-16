@@ -2,11 +2,9 @@
 // buttons, and the recently opened repositories. TortoiseGit has none
 // (docs/divergences.md). The page draws its own rounded shapes in every theme,
 // also in Classic, and takes its colours from the theme.
-import "fonts/CascadiaCode-Regular.ttf";
+import "../../koopagit-ui-common/ui/fonts/CascadiaCode-Regular.ttf";
 import { Button, ListView, Palette } from "std-widgets.slint";
-import { KoopaWindow } from "window.slint";
-import { DialogKeys } from "keys.slint";
-import { Theme } from "theme.slint";
+import { KoopaWindow, DialogKeys, Theme } from "@koopagit_ui_common";
 
 // One recent repository: the folder's name (bold), its full path, the current
 // branch and when it was last opened.
@@ -138,7 +136,7 @@ export component WelcomeDialog inherits KoopaWindow {
                     HorizontalLayout {
                         alignment: center;
                         Image {
-                            source: @image-url("images/koopagit.png");
+                            source: @image-url("../../koopagit-ui-common/ui/images/koopagit.png");
                             width: 72px;
                             height: 72px;
                         }
@@ -289,7 +287,7 @@ export component WelcomeDialog inherits KoopaWindow {
                                     HorizontalLayout {
                                         alignment: center;
                                         Image {
-                                            source: @image-url("images/folder-plus.svg");
+                                            source: @image-url("../../koopagit-ui-common/ui/images/folder-plus.svg");
                                             width: 56px;
                                             height: 46px;
                                             colorize: Theme.accent;

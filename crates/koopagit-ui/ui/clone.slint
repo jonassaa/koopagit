@@ -1,9 +1,6 @@
 // CCloneDlg (IDD_CLONE): caption "Git clone - KoopaGit".
 import { Button, CheckBox, GroupBox, LineEdit, VerticalBox, HorizontalBox } from "std-widgets.slint";
-import { EditCombo } from "remote_widgets.slint";
-import { NoticeBar } from "msgbox.slint";
-import { DialogKeys } from "keys.slint";
-import { KoopaWindow } from "window.slint";
+import { EditCombo, NoticeBar, DialogKeys, KoopaWindow } from "@koopagit_ui_common";
 
 export component CloneDialog inherits KoopaWindow {
     in property <string> dialog-title: "Git clone - KoopaGit";

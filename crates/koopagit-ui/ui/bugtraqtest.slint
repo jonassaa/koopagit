@@ -1,7 +1,6 @@
 // CBugtraqRegexTestDlg (IDD_BUGTRAQREGEXTESTER): tries bugtraq.logregex on a sample.
 import { Button, LineEdit, TextEdit, VerticalBox, HorizontalBox } from "std-widgets.slint";
-import { KoopaWindow } from "window.slint";
-import { DialogKeys } from "keys.slint";
+import { KoopaWindow, DialogKeys } from "@koopagit_ui_common";
 
 export component BugtraqRegexTester inherits KoopaWindow {
     in-out property <string> sample;

@@ -11,7 +11,10 @@ export global Theme {
     out property <bool> modern: style != 0;
     // Ctrl+Alt+D in a dialog (`DialogKeys`); Rust switches `style` and saves it.
     callback toggle-dark();
-    out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+    // Light (1) and Dark (2) decide it; Classic (0) follows the system. This
+    // global lives in koopagit-ui-common, whose Palette is not the one each
+    // dialog's KoopaWindow forces, so it reads `style` and not only Palette.
+    out property <bool> dark: style == 2 || (style != 1 && Palette.color-scheme == ColorScheme.dark);
 
     // Window and panels
     out property <brush> window-bg: !modern ? Palette.background : dark ? #1e2026 : #f3f4f7;

@@ -14,6 +14,8 @@ koopagit-core = { path = "crates/koopagit-core" }
 koopagit-shell = { path = "crates/koopagit-shell" }
 koopagit-dialogs = { path = "crates/koopagit-dialogs" }
 koopagit-ui = { path = "crates/koopagit-ui" }
+koopagit-ui-common = { path = "crates/koopagit-ui-common" }
+koopagit-ui-log = { path = "crates/koopagit-ui-log" }
 thiserror = "2"
 clap = "4.6"
 tempfile = "3"
@@ -22,4 +24,8 @@ embed-resource = "3"
 # Skipping debug info for the generated Slint code cuts its compile time by
 # about a third; it would only point into a generated file.
 [profile.dev.package.koopagit-ui]
+debug = false
+[profile.dev.package.koopagit-ui-common]
+debug = false
+[profile.dev.package.koopagit-ui-log]
 debug = false

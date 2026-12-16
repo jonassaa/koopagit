@@ -1,13 +1,7 @@
 // Branch/ref dialogs: Switch/Checkout, Create Branch/Tag, Merge, Abort Merge
 // and Stash.
 import { Button, CheckBox, LineEdit, TextEdit, GroupBox, VerticalBox, HorizontalBox, ComboBox, SpinBox, ListView, Palette } from "std-widgets.slint";
-import { ChooseVersion, Radio } from "choose.slint";
-import { NoticeBar } from "msgbox.slint";
-import { MessageEdit } from "common.slint";
-import { DynMenuArea, MenuBlock } from "dynmenu.slint";
-import { KoopaWindow } from "window.slint";
-import { DialogKeys, SpaceActivate } from "keys.slint";
-import { Theme } from "theme.slint";
+import { ChooseVersion, Radio, NoticeBar, MessageEdit, DynMenuArea, MenuBlock, KoopaWindow, DialogKeys, SpaceActivate, Theme } from "@koopagit_ui_common";
 
 // Tri-state checkbox: 0 unchecked, 1 checked, 2 indeterminate.
 export component TriCheck inherits Rectangle {

@@ -1,5 +1,5 @@
 # LF everywhere, whatever core.autocrlf says. Tests compare checked-in
-# generated files (e.g. koopagit-ui/ui/dynmenu.slint) byte for byte.
+# generated files (e.g. koopagit-ui-common/ui/dynmenu.slint) byte for byte.
 * text=auto eol=lf
 
 # Windows-native files keep CRLF in the working tree.

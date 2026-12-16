@@ -1,14 +1,7 @@
 // Dialogs of the less common commands: git-svn, Send Mail, References commit
 // is on, First Start Wizard, About.
 import { Button, CheckBox, ComboBox, GroupBox, LineEdit, ListView, TextEdit, VerticalBox, HorizontalBox, Palette } from "std-widgets.slint";
-import { LinkLabel } from "common.slint";
-import { Radio } from "choose.slint";
-import { NoticeBar } from "msgbox.slint";
-import { DynMenuArea, MenuBlock } from "dynmenu.slint";
-import { KoopaWindow } from "window.slint";
-import { DialogKeys, SpaceActivate } from "keys.slint";
-import { EditCombo, PickMenuButton } from "remote_widgets.slint";
-import { Theme } from "theme.slint";
+import { LinkLabel, Radio, NoticeBar, DynMenuArea, MenuBlock, KoopaWindow, DialogKeys, SpaceActivate, EditCombo, PickMenuButton, Theme } from "@koopagit_ui_common";
 
 // IDD_SVNDCOMMITTYPE: caption "SVN Commit Type".
 export component SvnDcommitDialog inherits KoopaWindow {
@@ -539,7 +532,7 @@ export component AboutDialog inherits KoopaWindow {
                     alignment: start;
                     padding-top: 12px;
                     Image {
-                        source: @image-url("images/koopagit.png");
+                        source: @image-url("../../koopagit-ui-common/ui/images/koopagit.png");
                         width: 64px;
                         height: 64px;
                     }
