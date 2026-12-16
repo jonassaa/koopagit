@@ -5,8 +5,10 @@
 // (see docs/ui-crates.md). The shared globals and structs are one Rust type,
 // defined in koopagit-ui-common.
 pub use koopagit_ui::*;
+pub use koopagit_ui_commit::*;
 pub use koopagit_ui_common::*;
 pub use koopagit_ui_log::*;
+pub use koopagit_ui_refs::*;
 
 pub mod about;
 pub mod afterfetch;

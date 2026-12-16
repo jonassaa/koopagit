@@ -1,6 +1,6 @@
 [package]
 name = "koopagit-ui"
-description = "The dialogs' Slint markup compiled to Rust; a crate of its own so Rust edits in koopagit-dialogs don't recompile the generated code. The shared Slint files live in koopagit-ui-common and the Log dialog in koopagit-ui-log."
+description = "The dialogs' Slint markup compiled to Rust; a crate of its own so Rust edits in koopagit-dialogs don't recompile the generated code. The shared Slint files live in koopagit-ui-common, the Log dialog in koopagit-ui-log, the Commit and Rebase dialogs in koopagit-ui-commit and the ref, reset and worktree dialogs in koopagit-ui-refs."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

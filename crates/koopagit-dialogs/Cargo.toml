@@ -13,6 +13,8 @@ koopagit-shell.workspace = true
 koopagit-ui.workspace = true
 koopagit-ui-common.workspace = true
 koopagit-ui-log.workspace = true
+koopagit-ui-commit.workspace = true
+koopagit-ui-refs.workspace = true
 # The winit accessor reads the monitors for window memory's on-screen check.
 slint = { version = "1.18", features = ["unstable-winit-030"] }
 arboard = { version = "3.6", default-features = false }
@@ -60,6 +62,8 @@ windows-sys = { version = "0.61", features = [
 koopagit-ui = { workspace = true, features = ["debug-info"] }
 koopagit-ui-common = { workspace = true, features = ["debug-info"] }
 koopagit-ui-log = { workspace = true, features = ["debug-info"] }
+koopagit-ui-commit = { workspace = true, features = ["debug-info"] }
+koopagit-ui-refs = { workspace = true, features = ["debug-info"] }
 i-slint-backend-testing = "1.18"
 i-slint-common = "1.18"
 tempfile.workspace = true
