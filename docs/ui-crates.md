@@ -66,6 +66,13 @@ of `slint-build` 1.18.
   `extras.slint` and `welcome.slint` use
   `@image-url("../../koopagit-ui-common/ui/images/…")`, and `commit.slint` and
   `welcome.slint` import `../../koopagit-ui-common/ui/fonts/CascadiaCode-Regular.ttf`.
+- **Each crate has its own `Palette`.** Slint's `Palette` is a built-in
+  global, not a library export, so every UI crate gets its own. `KoopaWindow`
+  forces the colour scheme of the dialog crate's `Palette` for the Light and
+  Dark themes, but `Theme` lives in the common crate and sees only that
+  crate's `Palette`, which follows the system. `Theme.dark` therefore reads
+  `Theme.style` for Light and Dark, and the `Palette` only for Classic. A
+  shared global must not read `Palette` for anything a forced theme changes.
 - `NoticeBar` moved from `msgbox.slint` to the common crate's `notice.slint`.
   `MessageBox` stays in `koopagit-ui`.
 
