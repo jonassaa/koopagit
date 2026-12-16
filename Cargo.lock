@@ -3636,7 +3636,9 @@ dependencies = [
  "koopagit-ui",
  "koopagit-ui-commit",
  "koopagit-ui-common",
+ "koopagit-ui-files",
  "koopagit-ui-log",
+ "koopagit-ui-refbrowse",
  "koopagit-ui-refs",
  "libc",
  "md-5",
@@ -3721,7 +3723,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "koopagit-ui-files"
+version = "0.3.0"
+dependencies = [
+ "koopagit-ui-common",
+ "slint",
+ "slint-build",
+]
+
+[[package]]
 name = "koopagit-ui-log"
+version = "0.3.0"
+dependencies = [
+ "koopagit-ui-common",
+ "slint",
+ "slint-build",
+]
+
+[[package]]
+name = "koopagit-ui-refbrowse"
 version = "0.3.0"
 dependencies = [
  "koopagit-ui-common",
