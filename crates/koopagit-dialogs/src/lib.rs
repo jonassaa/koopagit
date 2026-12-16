@@ -8,6 +8,7 @@ pub use koopagit_ui::*;
 pub use koopagit_ui_commit::*;
 pub use koopagit_ui_common::*;
 pub use koopagit_ui_diff::*;
+pub use koopagit_ui_extras::*;
 pub use koopagit_ui_files::*;
 pub use koopagit_ui_log::*;
 pub use koopagit_ui_refbrowse::*;

@@ -22,6 +22,7 @@ koopagit-ui-refbrowse = { path = "crates/koopagit-ui-refbrowse" }
 koopagit-ui-files = { path = "crates/koopagit-ui-files" }
 koopagit-ui-diff = { path = "crates/koopagit-ui-diff" }
 koopagit-ui-remote = { path = "crates/koopagit-ui-remote" }
+koopagit-ui-extras = { path = "crates/koopagit-ui-extras" }
 thiserror = "2"
 clap = "4.6"
 tempfile = "3"
@@ -46,4 +47,6 @@ debug = false
 [profile.dev.package.koopagit-ui-diff]
 debug = false
 [profile.dev.package.koopagit-ui-remote]
+debug = false
+[profile.dev.package.koopagit-ui-extras]
 debug = false

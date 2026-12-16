@@ -6,7 +6,7 @@ crates/koopagit-core       git/domain library (no GUI/OS deps): gix status/log, 
 crates/koopagit-shell      platform-independent shell logic: ITEMIS flags, menu table,
                            overlays, path filters; plus the `koopagit-shell` helper binary
 crates/koopagit-dialogs    Slint dialogs (modelled on TortoiseProc's)
-crates/koopagit-ui         the dialogs' Slint markup, compiled to Rust (the dialogs that are not yet in a crate of their own)
+crates/koopagit-ui         the Settings, Bugtraq Regex Tester, Revision Graph, Welcome, Ask Pass, Progress, Message Box and Apply Patch dialogs' Slint markup
 crates/koopagit-ui-common  the shared Slint files: theme, widgets, globals, structs (docs/ui-crates.md)
 crates/koopagit-ui-log     the Log, Statistics and Notes dialogs' Slint markup
 crates/koopagit-ui-commit  the Commit and Rebase dialogs' Slint markup
@@ -15,6 +15,7 @@ crates/koopagit-ui-refbrowse  the RefLog, Browse References, Delete Remote Tag, 
 crates/koopagit-ui-files   the File List, LFS Locks, Clean, Ignore, Working Tree, Create Repository and Input dialogs' and the list progress window's Slint markup
 crates/koopagit-ui-diff    the File Diff dialog's and the Diff, Conflict, Unified Diff and Blame viewers' Slint markup
 crates/koopagit-ui-remote  the Sync, Push, Pull/Fetch and Clone dialogs' Slint markup
+crates/koopagit-ui-extras  the Export, Format Patch, Repository Browser, SVN, Send Mail, Commit Is On Refs, First Start and About dialogs' Slint markup
 crates/koopagit-proc       the launcher: `koopagit-proc /command:<name> /path:<p>`,
                            or `koopagit <command> [options] [path...]`
 crates/koopagit-explorer   Windows Explorer COM extension (empty elsewhere)

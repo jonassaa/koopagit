@@ -19,6 +19,7 @@ koopagit-ui-refbrowse.workspace = true
 koopagit-ui-files.workspace = true
 koopagit-ui-diff.workspace = true
 koopagit-ui-remote.workspace = true
+koopagit-ui-extras.workspace = true
 # The winit accessor reads the monitors for window memory's on-screen check.
 slint = { version = "1.18", features = ["unstable-winit-030"] }
 arboard = { version = "3.6", default-features = false }
@@ -72,6 +73,7 @@ koopagit-ui-refbrowse = { workspace = true, features = ["debug-info"] }
 koopagit-ui-files = { workspace = true, features = ["debug-info"] }
 koopagit-ui-diff = { workspace = true, features = ["debug-info"] }
 koopagit-ui-remote = { workspace = true, features = ["debug-info"] }
+koopagit-ui-extras = { workspace = true, features = ["debug-info"] }
 i-slint-backend-testing = "1.18"
 i-slint-common = "1.18"
 tempfile.workspace = true
