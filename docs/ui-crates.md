@@ -10,14 +10,14 @@ and 7 GB of memory, and one compile of all the markup needed 9.6 GB.
 | `koopagit-ui-log` | `log.slint`: the Log, Statistics and Notes dialogs. |
 | `koopagit-ui-commit` | `commit.slint` and `rebase.slint`: the Commit and Rebase dialogs. |
 | `koopagit-ui-refs` | `refs.slint`, `reset.slint` and `worktree.slint`: the Switch, Branch/Tag, Merge, Abort Merge, Stash, Reset, New Worktree and Worktree List dialogs. |
+| `koopagit-ui-refbrowse` | `refbrowse.slint`, `subupdate.slint`, `subadd.slint` and `subdiff.slint`: the RefLog, Browse References, Delete Remote Tag, Submodule Update, Submodule Add, Request Pull and Submodule Diff dialogs. |
+| `koopagit-ui-files` | `files.slint` and `listprogress.slint`: the File List, LFS Locks, Clean, Ignore, Working Tree, Create Repository and Input dialogs, and the list progress window. |
 | `koopagit-ui` | Every dialog that is not yet in a crate of its own. |
 
-`koopagit-dialogs` depends on all five and re-exports them (`pub use
+`koopagit-dialogs` depends on all seven and re-exports them (`pub use
 koopagit_ui::*;` and so on), so its code reaches every type as `crate::X`.
-The three dialog crates other than the Log crate (`koopagit-ui`,
-`koopagit-ui-commit` and `koopagit-ui-refs`) depend only on
-`koopagit-ui-common`, as does `koopagit-ui-log`, so cargo can compile all four
-in parallel (with `-j3`, three at a time).
+Every dialog crate depends only on `koopagit-ui-common`, so cargo can compile
+all six in parallel (with `-j3`, three at a time).
 
 ## 1. How the UI crates fit together
 
@@ -37,8 +37,9 @@ of `slint-build` 1.18.
   `import { … } from "@koopagit_ui_common";`, never from the common crate's
   files by a relative path.
 - **The root file rule.** Only the imports of a crate's **root** `.slint` file
-  (`dialogs.slint` in `koopagit-ui`, `koopagit-ui-commit` and `koopagit-ui-refs`,
-  `log.slint` in `koopagit-ui-log`) make
+  (`dialogs.slint` in `koopagit-ui`, `koopagit-ui-commit`, `koopagit-ui-refs`,
+  `koopagit-ui-refbrowse` and `koopagit-ui-files`, and `log.slint` in
+  `koopagit-ui-log`) make
   the compiler use the library's types. When the root file imports from
   `"@koopagit_ui_common"`, every global and struct the library exports is
   matched by name in the whole compile. The crate then generates no code for
@@ -65,8 +66,9 @@ of `slint-build` 1.18.
   `PopupWindow` cannot be ("PopupWindow cannot be the top level"). Its four
   users (`filediff`, `rebase`, `subdiff`, `sync`) import it from
   `"../../koopagit-ui-common/ui/remote_widgets.slint"`. `rebase.slint` is now
-  in `koopagit-ui-commit`, and its import path is the same, because the new
-  crate sits beside `koopagit-ui` under `crates/`. This gives no second
+  in `koopagit-ui-commit` and `subdiff.slint` in `koopagit-ui-refbrowse`. Their
+  import paths are the same, because the new crates sit beside `koopagit-ui`
+  under `crates/`. This gives no second
   `Theme` type: the compiler loads each file once and matches every library
   global by name in the whole compile.
 - **Images and the font** are referred to across crates by a relative path:
@@ -101,7 +103,8 @@ RUSTC_WRAPPER="$PWD/scripts/rustc-peak-rss.sh" KOOPAGIT_RSS_LOG=/tmp/test.log \
     cargo test --workspace --locked --no-run -j3
 
 cargo clean -p koopagit-ui -p koopagit-ui-common -p koopagit-ui-log \
-    -p koopagit-ui-commit -p koopagit-ui-refs
+    -p koopagit-ui-commit -p koopagit-ui-refs -p koopagit-ui-refbrowse \
+    -p koopagit-ui-files
 RUSTC_WRAPPER="$PWD/scripts/rustc-peak-rss.sh" KOOPAGIT_RSS_LOG=/tmp/clippy.log \
     cargo clippy --workspace --all-targets --locked -j3 -- -D warnings
 
@@ -186,6 +189,48 @@ The whole `cargo test --no-run` took 3 min 21 s. The clippy run, after
   between two runs. With `-j3`, three compiles run at the same time, so the
   time depends on what else runs.
 
+### After the refbrowse and files split (#193)
+
+Measured on 2026-12-16 on the same machine as above (Apple M4 Pro, macOS
+27.2.1, rustc 1.99.0), with the `cupertino` style and `-j3`, from a clean
+target directory, on commit `375b167`. The columns are the same as in the other
+tables. The generated sizes are with the `debug-info` feature.
+
+| Compile | Generated `.rs` | `cargo test --no-run`: peak, time | `cargo clippy`: peak, time |
+|---|---|---|---|
+| `koopagit-ui-common` | 1.4 MB | 475 MB, 3.1 s | 365 MB, 1.8 s |
+| `koopagit-ui-log` | 11.9 MB | 2468 MB, 28.1 s | 1876 MB, 14.0 s |
+| `koopagit-ui-commit` | 7.9 MB | 1632 MB, 16.9 s | 1266 MB, 9.1 s |
+| `koopagit-ui-refs` | 8.3 MB | 1592 MB, 16.4 s | 1251 MB, 8.6 s |
+| `koopagit-ui-refbrowse` | 7.3 MB | 1514 MB, 15.1 s | 1163 MB, 7.9 s |
+| `koopagit-ui-files` | 7.8 MB | 1691 MB, 18.1 s | 1294 MB, 9.5 s |
+| `koopagit-ui` (the rest) | 26.4 MB | 4703 MB, 58.1 s | 3687 MB, 30.4 s |
+| Largest `koopagit-dialogs` compile | none | 2529 MB, 3.3 s (`no_help_button`) | 771 MB, 3.3 s (tests) |
+
+The whole `cargo test --no-run` took 2 min 52 s. The clippy run, after
+`cargo clean -p` of the seven UI crates, took 1 min 23 s.
+
+- Both new crates stayed near the aim of 2 GB and 8 MB. `koopagit-ui-refbrowse`
+  generates 7.3 MB and needs 1.5 GB in the test build and 1.2 GB under clippy.
+  `koopagit-ui-files` generates 7.8 MB and needs 1.7 GB and 1.3 GB. That is 206
+  and 216 MB of memory per MB of generated code, in the range of the other
+  crates (Log 208, Commit 207, Refs 192, `koopagit-ui` 178).
+- `koopagit-ui` now generates 26.4 MB, 34% less than the 39.9 MB before. Its
+  test build's peak went down from 7.4 GB to 4.7 GB, and its clippy check from
+  5.7 GB to 3.7 GB. Its test build is now the largest compile and it is under
+  the 7 GB of a hosted macOS runner. The Log crate is next at 2.5 GB. Whether
+  three compiles together stay under 7 GB is not measured here. Parts 3 and 4
+  take the other groups out of `koopagit-ui`.
+- The split adds code again. The seven crates together generate 71 MB, against
+  69 MB after the commit and refs split, 65 MB after the Log split and 60 MB at
+  the base, because each crate compiles the shared widgets it uses.
+- The largest `koopagit-dialogs` compile is still a test binary that links the
+  generated code, at 2.5 GB. It needed 2.5 GB before, and it still takes about
+  3 seconds.
+- The Log and common crates are unchanged. Their numbers differ from the
+  earlier runs by a few percent in memory and by seconds in time. That is the
+  spread between runs: with `-j3`, three compiles run at the same time.
+
 ## 4. Style
 
 The generated size of each UI crate, without `debug-info`:
@@ -196,14 +241,17 @@ The generated size of each UI crate, without `debug-info`:
 | `koopagit-ui-log` | 11.64 MB | 8.86 MB |
 | `koopagit-ui-commit` | 7.75 MB | 6.06 MB |
 | `koopagit-ui-refs` | 8.07 MB | 5.90 MB |
-| `koopagit-ui` | 39.08 MB | 32.45 MB |
+| `koopagit-ui-refbrowse` | 7.19 MB | 6.01 MB |
+| `koopagit-ui-files` | 7.67 MB | 6.08 MB |
+| `koopagit-ui` | 25.84 MB | 22.24 MB |
 
-Measured on 2026-12-16 after the commit and refs split (#192): `cargo check` of
-the five crates in a clean target directory, once with each crate's normal
-style and once with every `build.rs` set to `fluent`. Before that split,
-`koopagit-ui` was 50.63 MB with `cupertino` and 39.99 MB with `fluent`.
+Measured on 2026-12-16 after the refbrowse and files split (#193): `cargo check`
+of the seven crates in a clean target directory, once with each crate's normal
+style and once with every `build.rs` set to `fluent`. Before this split,
+`koopagit-ui` was 39.08 MB with `cupertino` and 32.45 MB with `fluent`. Before
+the commit and refs split (#192), it was 50.63 MB and 39.99 MB.
 
-`fluent` makes the dialog crates 17 to 27% smaller, so the macOS runner has
+`fluent` makes the dialog crates 14 to 27% smaller, so the macOS runner has
 the largest compiles. The numbers in this document are for `cupertino`.
 
 ## 5. The settings that carry over
@@ -212,26 +260,29 @@ Each claim was checked as the spec's Verification section says.
 
 - **`debug = false`.** The workspace `Cargo.toml` has
   `[profile.dev.package.<name>] debug = false` for `koopagit-ui`,
-  `koopagit-ui-common`, `koopagit-ui-log`, `koopagit-ui-commit` and
-  `koopagit-ui-refs`. In `cargo build --workspace -v`, the compile lines of the
-  five crates have no `-C debuginfo` flag at all. The compile line of
+  `koopagit-ui-common`, `koopagit-ui-log`, `koopagit-ui-commit`,
+  `koopagit-ui-refs`, `koopagit-ui-refbrowse` and `koopagit-ui-files`. In
+  `cargo build --workspace -v`, the compile lines of the seven crates have no
+  `-C debuginfo` flag at all. The compile line of
   `koopagit_dialogs` has `-C debuginfo=2`.
 - **`debug-info` reaches every UI crate in tests.** `koopagit-dialogs` turns on
-  the feature of all five crates in its dev-dependencies, and the features of
-  the four dialog crates turn on `koopagit-ui-common/debug-info`. In
-  `cargo test --workspace --no-run -v`, the compile lines of all five crates
+  the feature of all seven crates in its dev-dependencies, and the features of
+  the six dialog crates turn on `koopagit-ui-common/debug-info`. In
+  `cargo test --workspace --no-run -v`, the compile lines of all seven crates
   have `--cfg 'feature="debug-info"'`.
 - **No test harness.** Each crate has `[lib] test = false`, `doctest = false`
   and `bench = false`. In `cargo test --workspace --no-run -v`, none of the
-  five crates is compiled with `--test`. In
+  seven crates is compiled with `--test`. In
   `cargo clippy --workspace --all-targets -v`, each is checked once.
 - **One type per shared struct and global.** In the generated `dialogs.rs` of
-  `koopagit-ui-commit` and `koopagit-ui-refs`, `Theme`, `MenuBlock` and
-  `KeyboardPrefs` appear only as `pub use koopagit_ui_common::…`, and neither
-  file defines any of the five named in the spec. `FileRow` and
-  `FileListBridge` are re-exported from `koopagit_ui_common` in the Commit
-  crate. The refs crate generates no code that uses them, so it neither
-  re-exports nor defines them.
+  `koopagit-ui-commit`, `koopagit-ui-refs`, `koopagit-ui-refbrowse` and
+  `koopagit-ui-files` (the four dialog crates that #192 and #193 added),
+  `Theme`, `MenuBlock` and `KeyboardPrefs` appear only as
+  `pub use koopagit_ui_common::…`, and none of the four files defines any of
+  the five types the spec names. `FileRow` and `FileListBridge` are re-exported
+  from `koopagit_ui_common` in the Commit and Files crates. The refs and
+  refbrowse crates generate no code that uses them, so they neither re-export
+  nor define them.
 
 ## 6. The recommendation
 
@@ -253,8 +304,8 @@ a crate can hold and stay near 2 GB; the measured peaks agree with that.
 |---|---|---|---|
 | `koopagit-ui-commit` (done) | `commit`, `rebase` | 7.9 MB | 1804 MB |
 | `koopagit-ui-refs` (done) | `refs`, `reset`, `worktree` | 8.3 MB | 1705 MB |
-| `koopagit-ui-refbrowse` | `refbrowse`, `subupdate`, `subadd`, `subdiff` | 7.3 MB | 1677 MB |
-| `koopagit-ui-files` | `files`, `listprogress` | 7.8 MB | 1830 MB |
+| `koopagit-ui-refbrowse` (done) | `refbrowse`, `subupdate`, `subadd`, `subdiff` | 7.3 MB | 1677 MB |
+| `koopagit-ui-files` (done) | `files`, `listprogress` | 7.8 MB | 1830 MB |
 | `koopagit-ui-diff` | `filediff`, `viewers` | 7.8 MB | 1899 MB |
 | `koopagit-ui-remote` | `sync`, `push`, `pullfetch`, `clone` | 8.4 MB | 1732 MB |
 | `koopagit-ui-extras` | `extras`, `export`, `repobrowser` | 8.1 MB | 1768 MB |
@@ -263,8 +314,10 @@ a crate can hold and stay near 2 GB; the measured peaks agree with that.
 
 - Every new crate stays under 2 GB. The measured peak column is the
   recommendation's method. Section 3 has the numbers under cargo for the
-  finished crates: `koopagit-ui-commit` 1631 MB and `koopagit-ui-refs` 1592
-  MB. The Log crate stays at about 2.5 to 2.6 GB under cargo (two runs). Getting it lower would mean changing `log.slint` itself.
+  finished crates: `koopagit-ui-commit` 1631 MB, `koopagit-ui-refs` 1592 MB,
+  `koopagit-ui-refbrowse` 1514 MB and `koopagit-ui-files` 1691 MB. The Log
+  crate stays at about 2.5 to 2.6 GB under cargo (two runs). Getting it lower
+  would mean changing `log.slint` itself.
 - `subupdate` imports `RefCheckRow` from `refbrowse.slint`, so the two stay in
   one crate. Every group is otherwise free to change: keep each at about 8 MB
   of `cupertino` generated code or less.

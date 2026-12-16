@@ -11,6 +11,8 @@ crates/koopagit-ui-common  the shared Slint files: theme, widgets, globals, stru
 crates/koopagit-ui-log     the Log, Statistics and Notes dialogs' Slint markup
 crates/koopagit-ui-commit  the Commit and Rebase dialogs' Slint markup
 crates/koopagit-ui-refs    the Switch, Branch/Tag, Merge, Abort Merge, Stash, Reset and Worktree dialogs' Slint markup
+crates/koopagit-ui-refbrowse  the RefLog, Browse References, Delete Remote Tag, Submodule Update, Add and Diff and Request Pull dialogs' Slint markup
+crates/koopagit-ui-files   the File List, LFS Locks, Clean, Ignore, Working Tree, Create Repository and Input dialogs' and the list progress window's Slint markup
 crates/koopagit-proc       the launcher: `koopagit-proc /command:<name> /path:<p>`,
                            or `koopagit <command> [options] [path...]`
 crates/koopagit-explorer   Windows Explorer COM extension (empty elsewhere)
