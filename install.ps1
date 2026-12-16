@@ -814,12 +814,26 @@ else { $script:Src = $DefaultSrc }
 $os = [Environment]::OSVersion.Version
 $script:PlatformLabel = "Windows $($os.Major).$($os.Minor) build $($os.Build) ($Arch)"
 
+# The installer file an elevated uninstall runs: this file, or (under
+# `irm | iex`) the installed one or the checkout's. Fails when there is none.
+function Get-UninstallInstaller([string]$commandPath, [string]$dest, [string]$src) {
+    if ($commandPath) { return $commandPath }
+    foreach ($folder in $dest, $src) {
+        if (-not $folder) { continue }
+        $file = Join-Path $folder 'install.ps1'
+        if (Test-Path -LiteralPath $file -PathType Leaf) { return $file }
+    }
+    Fail ("KoopaGit in $dest can only be removed with administrator rights, and this run has no installer file to start as administrator. " +
+        'Open PowerShell as administrator and run the same command again, or download install.ps1 and run: ' +
+        'powershell -ExecutionPolicy Bypass -File install.ps1 -Uninstall')
+}
+
 # The installer that is installed into the install folder and run elevated:
-# this file, or (under `irm | iex`) the installed one or the checkout's.
+# this file, or (under `irm | iex`) the checkout's. An uninstall also takes
+# the installed one.
 function Get-InstallerPath {
+    if ($Uninstall) { return Get-UninstallInstaller $PSCommandPath $script:Dest $script:Src }
     if ($PSCommandPath) { return $PSCommandPath }
-    $installed = if ($script:Dest) { Join-Path $script:Dest 'install.ps1' } else { '' }
-    if ($Uninstall -and $installed -and (Test-Path -LiteralPath $installed -PathType Leaf)) { return $installed }
     return Join-Path $script:Src 'install.ps1'
 }
 
@@ -1277,6 +1291,10 @@ function Invoke-Uninstall {
         Info "KoopaGit is not installed in $script:Dest."
         return
     }
+    $needAdmin = (Test-MachineRegistered) -or ($entries -contains 'machine') -or
+        ((Test-Path $script:Dest) -and -not (Test-Writable $script:Dest))
+    # Stop before anything is removed when there is no installer to run elevated.
+    if ($needAdmin -and -not (Test-Admin)) { $null = Get-UninstallInstaller $PSCommandPath $script:Dest $script:Src }
     Info "KoopaGit's files in $script:Dest"
     if (Test-ExplorerRegistered) { Info 'The Explorer extension' }
     if ($entries) { Info 'The Add/Remove Programs entry and the Start Menu shortcuts' }
@@ -1293,8 +1311,6 @@ function Invoke-Uninstall {
     # The current user's registration first, from this (non-elevated) process:
     # an elevated process may run as another user.
     if (Unregister-Explorer $script:Dest 'user') { Restart-Explorer }
-    $needAdmin = (Test-MachineRegistered) -or ($entries -contains 'machine') -or
-        ((Test-Path $script:Dest) -and -not (Test-Writable $script:Dest))
     if ($needAdmin) { Invoke-Elevated 'uninstall' $false } else { Uninstall-Files $script:Dest }
     # Your entry and shortcuts, once the files are gone (see Uninstall-Files).
     if (-not @(Get-KoopaGitFiles $script:Dest)) { Unregister-Installation 'user' $script:Dest }

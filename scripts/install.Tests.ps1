@@ -138,3 +138,30 @@ Describe 'Uninstall-Files' {
         $script:Unregistered | Should -BeNullOrEmpty
     }
 }
+
+Describe 'Get-UninstallInstaller' {
+    BeforeEach {
+        $root = Join-Path ([IO.Path]::GetTempPath()) ("kgui-" + [guid]::NewGuid())
+        $script:Dest = Join-Path $root 'dest'
+        $script:Src = Join-Path $root 'src'
+        New-Item -ItemType Directory $script:Dest, $script:Src | Out-Null
+        $script:Root = $root
+    }
+    AfterEach { Remove-Item -Recurse -Force $script:Root }
+    It 'returns the path of this run when it has one, even when both other files exist' {
+        Set-Content (Join-Path $script:Dest 'install.ps1') 'x'; Set-Content (Join-Path $script:Src 'install.ps1') 'x'
+        Get-UninstallInstaller 'C:\run\install.ps1' $script:Dest $script:Src | Should -Be 'C:\run\install.ps1'
+    }
+    It 'returns the installed installer when it exists, even when the checkout has one' {
+        Set-Content (Join-Path $script:Dest 'install.ps1') 'x'; Set-Content (Join-Path $script:Src 'install.ps1') 'x'
+        Get-UninstallInstaller '' $script:Dest $script:Src | Should -Be (Join-Path $script:Dest 'install.ps1')
+    }
+    It 'returns the checkout''s installer when only that exists' {
+        Set-Content (Join-Path $script:Src 'install.ps1') 'x'
+        Get-UninstallInstaller $null $script:Dest $script:Src | Should -Be (Join-Path $script:Src 'install.ps1')
+    }
+    It 'stops with a message that says what to do when there is no installer file' {
+        $dest = $script:Dest
+        { Get-UninstallInstaller '' $dest $script:Src } | Should -Throw -ExpectedMessage "*$dest*as administrator*-File install.ps1 -Uninstall*"
+    }
+}
