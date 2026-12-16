@@ -16,6 +16,8 @@ koopagit-dialogs = { path = "crates/koopagit-dialogs" }
 koopagit-ui = { path = "crates/koopagit-ui" }
 koopagit-ui-common = { path = "crates/koopagit-ui-common" }
 koopagit-ui-log = { path = "crates/koopagit-ui-log" }
+koopagit-ui-commit = { path = "crates/koopagit-ui-commit" }
+koopagit-ui-refs = { path = "crates/koopagit-ui-refs" }
 thiserror = "2"
 clap = "4.6"
 tempfile = "3"
@@ -28,4 +30,8 @@ debug = false
 [profile.dev.package.koopagit-ui-common]
 debug = false
 [profile.dev.package.koopagit-ui-log]
+debug = false
+[profile.dev.package.koopagit-ui-commit]
+debug = false
+[profile.dev.package.koopagit-ui-refs]
 debug = false

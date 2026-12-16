@@ -1,0 +1,13 @@
+// The root file of koopagit-ui. The shared globals and structs come from the
+// koopagit_ui_common Slint library. This root file must import each one the
+// dialogs use: only the root file's library imports make the compiler use the
+// library's Rust types instead of generating its own copies (see
+// docs/ui-crates.md).
+import {
+    Theme, Colors, FileListBridge, ViewerStyle, ViewerKeys, SyntaxColors, DiffPane, PatchPane, KeyboardPrefs,
+    FileRow, FileColumn, MenuLeaf, MenuSub, MenuBlock, DiffRow, TextSpan, Seg, RulerMark, UDiffLine,
+} from "@koopagit_ui_common";
+
+export { SwitchDialog, BranchTagDialog, MergeDialog, AbortMergeDialog, StashDialog } from "refs.slint";
+export { ResetDialog } from "reset.slint";
+export { NewWorktreeDialog, WorktreeListDialog, WorktreeRowData } from "worktree.slint";
