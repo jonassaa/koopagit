@@ -147,6 +147,25 @@ fn log_and_commit_share_the_file_list_types() {
 }
 
 #[test]
+fn forced_theme_reaches_the_shared_theme_in_every_ui_crate() {
+    // Each UI crate has its own Slint Palette, so Theme.dark (defined in
+    // koopagit-ui-common) must follow Theme.style, not the dialog's Palette.
+    init();
+    let log = LogDialog::new().unwrap();
+    let commit = CommitDialog::new().unwrap();
+    for (style, dark) in [(2, true), (1, false), (2, true)] {
+        log.global::<Theme>().set_style(style);
+        commit.global::<Theme>().set_style(style);
+        assert_eq!(log.global::<Theme>().get_dark(), dark, "Log, style {style}");
+        assert_eq!(
+            commit.global::<Theme>().get_dark(),
+            dark,
+            "Commit, style {style}"
+        );
+    }
+}
+
+#[test]
 fn file_list_routes_copy_and_delete_to_the_bridge() {
     init();
     let dlg = FileListDialog::new().unwrap();
