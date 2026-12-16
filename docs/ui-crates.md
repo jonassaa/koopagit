@@ -16,8 +16,8 @@ and 7 GB of memory, and one compile of all the markup needed 9.6 GB.
 koopagit_ui::*;` and so on), so its code reaches every type as `crate::X`.
 The three dialog crates other than the Log crate (`koopagit-ui`,
 `koopagit-ui-commit` and `koopagit-ui-refs`) depend only on
-`koopagit-ui-common`, as does `koopagit-ui-log`, so cargo compiles all four at
-the same time.
+`koopagit-ui-common`, as does `koopagit-ui-log`, so cargo can compile all four
+in parallel (with `-j3`, three at a time).
 
 ## 1. How the UI crates fit together
 
@@ -182,8 +182,9 @@ The whole `cargo test --no-run` took 3 min 21 s. The clippy run, after
   generated code, at 2.5 GB. It needed 2.4 GB before, and it still takes about
   3 seconds.
 - The Log crate's numbers differ from the first table's (2468 MB and 31.8 s,
-  against 2593 MB and 21.9 s). The crate is unchanged. With `-j3`, three
-  compiles run at the same time, so the time depends on what else runs.
+  against 2593 MB and 21.9 s). The crate is unchanged, so this is the spread
+  between two runs. With `-j3`, three compiles run at the same time, so the
+  time depends on what else runs.
 
 ## 4. Style
 
@@ -263,7 +264,7 @@ a crate can hold and stay near 2 GB; the measured peaks agree with that.
 - Every new crate stays under 2 GB. The measured peak column is the
   recommendation's method. Section 3 has the numbers under cargo for the
   finished crates: `koopagit-ui-commit` 1631 MB and `koopagit-ui-refs` 1592
-  MB. The Log crate stays at about 2.5 GB under cargo. Getting it lower would mean changing `log.slint` itself.
+  MB. The Log crate stays at about 2.5 to 2.6 GB under cargo (two runs). Getting it lower would mean changing `log.slint` itself.
 - `subupdate` imports `RefCheckRow` from `refbrowse.slint`, so the two stay in
   one crate. Every group is otherwise free to change: keep each at about 8 MB
   of `cupertino` generated code or less.
