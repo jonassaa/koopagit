@@ -621,8 +621,8 @@ Ryzen 9 9950X3D, Ubuntu 24.04.5 on WSL2, rustc 1.100.1, on commit `459bc45`,
 with `-j3`. The command is the one of `scripts/package-release.sh` for the host
 (section 2), with `--timings`.
 
-- The whole clean build took 416 s. The ten UI crates took 171 s to 398 s each
-  on the clock, and 517 s of compiler time added up. Each spends 75 to 80% of
+- The whole clean build took 416 s. The ten UI crates ran between 171 s and 398 s
+  on the clock, and added up to 517 s of compiler time. Each spends 75 to 80% of
   its time in code generation. A phase profile of `koopagit-ui-remote`
   (`-Z time-passes`) shows 27.3 s in all: about 11 s in the front end, 5.3 s in
   LLVM's optimisation passes and 10.4 s in the ThinLTO step that joins the 16
@@ -686,7 +686,7 @@ largest UI compile needed 2169 MB.
 
 What the tables show:
 
-- **No setting lowers the memory of the largest compile by more than 2%**,
+- **No setting lowers the memory of the largest compile by more than 3%**,
   except `opt-level = 0` (9% less) and `codegen-units = 1`, which raises it by
   about 20%. The memory is in the front end, so the optimisation level and the
   code units do not reach it.
@@ -769,11 +769,12 @@ What the numbers show, against the findings above:
   and each takes 9 to 102 s.
 - **The Log crate is the largest compile.** It needs 2703 MB in both runs, and
   then `koopagit-ui-files` needs 1866 MB and `koopagit-ui-diff` 1845 MB.
-  `koopagit-dialogs` needs about 1.0 GB. On the other machine they were 2.2,
-  1.9 and 1.2 GB, so the order is the same and the sizes are not.
+  `koopagit-dialogs` needs about 1.0 GB. On the other machine the Log crate needed
+  2.2 GB, `koopagit-ui-diff` 1.9 GB and `koopagit-dialogs` 1.2 GB. The Log
+  crate is the largest on both machines. The sizes and the order below it differ.
 - **The whole build peaks at 5.9 to 6.1 GB with `-j3`**, which fits the 7 GB of
   the runner with 0.9 to 1.1 GB to spare. The release build of section 3 peaked
-  at 5922 MB on the same Mac, so the three numbers agree within 3%.
+  at 5922 MB on the same Mac, so the three numbers agree within 4%.
 - **The two runs differ by 124 s in wall time**, and 81 s of compiler time of
   the UI crates, with the same code and almost the same memory. The cause was
   not looked into. A time measured once is a rough number. A memory number is
