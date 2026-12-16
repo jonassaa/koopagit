@@ -131,7 +131,7 @@ fn select_first_row(bridge: &FileListBridge<'_>, list_id: i32, model: &Rc<VecMod
 #[test]
 fn log_and_commit_share_the_file_list_types() {
     // The Log dialog lives in koopagit-ui-log and the Commit dialog in
-    // koopagit-ui; both use koopagit-ui-common's FileRow and FileListBridge,
+    // koopagit-ui-commit; both use koopagit-ui-common's FileRow and FileListBridge,
     // so one model and one install path serve both.
     init();
     let model = Rc::new(VecModel::from(vec![to_row(
