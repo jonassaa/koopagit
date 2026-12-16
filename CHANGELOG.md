@@ -7,6 +7,14 @@ and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Fixed
+
+- `install.ps1 -PauseAtEnd` waits for Enter once when it downloads a release,
+  not twice.
+- An uninstall run with `irm | iex` that needs administrator rights and finds
+  no installer file stops before it removes anything, and says how to
+  uninstall instead.
+
 ## [0.3.0] - 2026-12-15
 
 ### Added
