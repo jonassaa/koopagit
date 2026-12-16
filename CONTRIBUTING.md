@@ -64,8 +64,10 @@ You can run them yourself:
 - **Shell scripts** (any `*.sh`): `git ls-files -z '*.sh' | xargs -0 shellcheck`
 - **Nautilus extension** (`integrations/nautilus/`): `ruff check integrations/nautilus`
   and `python3 -m unittest discover -s integrations/nautilus -p 'test_*.py'`
-- **Windows installer** (`install.ps1`):
+- **Windows installer** (`install.ps1`, `scripts/install.Tests.ps1`):
   `Invoke-ScriptAnalyzer -Path install.ps1 -Settings PSScriptAnalyzerSettings.psd1`
+  and the same for `scripts/install.Tests.ps1`, then
+  `Invoke-Pester scripts/install.Tests.ps1` (Pester 5.5 or later, on Windows)
 - **macOS code** (`integrations/macos/` or `target_os = "macos"` in Rust, on a Mac):
   `integrations/macos/build.sh`. CI runs the macOS clippy and test job for
   these pull requests.

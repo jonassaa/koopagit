@@ -1,4 +1,5 @@
-# Settings for `Invoke-ScriptAnalyzer -Path install.ps1 -Settings PSScriptAnalyzerSettings.psd1`.
+# Settings for `Invoke-ScriptAnalyzer -Settings PSScriptAnalyzerSettings.psd1` on
+# install.ps1 and scripts/install.Tests.ps1.
 # Only Error and Warning findings count. The rules below are excluded because
 # they are about the style of the setup wizard, not about faults.
 @{
