@@ -274,8 +274,11 @@ in a separate worktree. The columns are the same as in the other tables.
 | Largest `koopagit-dialogs` compile, after | none | 4389 MB, 4.5 s (`no_help_button`) | 906 MB, 5.8 s (tests) |
 
 The whole `cargo test --no-run` took 4 min 17 s on the base and 4 min 15 s
-after the split. The clippy run, after `cargo clean -p` of the UI crates (seven
-on the base, nine after), took 2 min 2 s on the base and 1 min 0 s after.
+after the split. The whole clippy times are not compared: both runs came after
+`cargo clean -p` of the UI crates (seven on the base, nine after), but the base
+target directory had only been used for the test build, so its clippy run also
+checked every external dependency. The clippy columns of the table compare
+the crates one by one, and those are not affected.
 
 - Both new crates stayed near the aim of 2 GB and 8 MB. `koopagit-ui-diff`
   generates 7.8 MB and needs 1.8 GB in the test build and 1.3 GB under clippy.
