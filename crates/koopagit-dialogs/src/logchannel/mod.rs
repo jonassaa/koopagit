@@ -301,6 +301,23 @@ mod tests {
         assert_eq!(send_to(&settings, &request()), Sent::NoWindow);
     }
 
+    /// Leaves a stale socket file at `path`, as a window that ended without
+    /// removing it does. Dropping the listener is not enough: another test may
+    /// be starting a process, and the child holds a copy of the socket until it
+    /// runs its program. So this waits until the socket stops answering.
+    #[cfg(unix)]
+    fn make_stale_socket(path: &Path) {
+        drop(std::os::unix::net::UnixListener::bind(path).unwrap());
+        let start = std::time::Instant::now();
+        while std::os::unix::net::UnixStream::connect(path).is_ok() {
+            assert!(
+                start.elapsed() < ANSWER_TIMEOUT,
+                "the stale socket at {path:?} still answers after {ANSWER_TIMEOUT:?}"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_stale_socket_file_is_replaced() {
@@ -308,7 +325,7 @@ mod tests {
         let settings = dir.path().join("settings.ini");
         let sock = dir.path().join("log-window.sock");
         // A window that ended without removing its socket.
-        drop(std::os::unix::net::UnixListener::bind(&sock).unwrap());
+        make_stale_socket(&sock);
         assert!(sock.exists());
         assert_eq!(send_to(&settings, &request()), Sent::NoWindow);
         let _listener = listen_at(&settings, |_| true).unwrap();
