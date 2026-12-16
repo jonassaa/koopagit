@@ -26,6 +26,12 @@ if [ -z "$KOOPAGIT_RSS_LOG" ]; then
     exec "$@"
 fi
 
+# Without /usr/bin/time (GNU time is not installed on every Linux), run the
+# command unmeasured rather than fail every compile.
+if [ ! -x /usr/bin/time ]; then
+    exec "$@"
+fi
+
 crate=""
 kind="lib"
 prev=""

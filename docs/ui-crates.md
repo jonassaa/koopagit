@@ -171,6 +171,13 @@ same compiler flags as `koopagit-ui`, with 3 job slots and a fresh incremental
 cache. That method gives 2798 MB for the Log crate, against 2593 MB under
 cargo, so cargo's numbers should be a little lower.
 
+The issue's per-dialog sizes were the starting point, but they do not add up
+per crate: each crate compiles the shared widgets it uses again, so a group is
+larger than the sum of its dialogs' own code. The groups' sizes were therefore
+generated and measured, not added up. At the measured 220 MB of memory per MB
+of generated code, plus about 0.2 GB, about 8 MB of generated code is the most
+a crate can hold and stay near 2 GB; the measured peaks agree with that.
+
 | Crate | `.slint` files | Generated (`cupertino`, `debug-info`) | Measured peak |
 |---|---|---|---|
 | `koopagit-ui-commit` | `commit`, `rebase` | 7.9 MB | 1804 MB |
