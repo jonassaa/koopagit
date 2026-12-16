@@ -202,6 +202,9 @@ The whole build's peak memory, summed over every process of the build (section
 2), for the test build: 12153 MB on the base and 5411 MB after the split. For
 the clippy run it was 8358 MB and 3977 MB.
 
+The sizes in the table are rounded to 0.1 MB. The totals in the text come from
+the exact sizes, so a sum of the rounded column can differ from them by 0.1 MB.
+
 What the numbers show:
 
 - **Each UI crate stays at or under about 2 GB** in the test build, except the
