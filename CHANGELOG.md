@@ -7,6 +7,15 @@ and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Changed
+
+- The Settings dialog has a new layout. A sidebar lists eleven categories by
+  purpose, such as Log, Commit and File manager, and the selected category
+  shows its sections as cards. Every setting has a short explanation under
+  it. The two context menu pages are one table with a **Top level** and an
+  **Only with Shift** column. Options KoopaGit does not use are no longer
+  shown.
+
 ## [0.4.0] - 2026-12-16
 
 ### Changed

@@ -630,15 +630,7 @@ fn first_start_wizard_keys() {
 
 fn settings_dialog() -> SettingsDialog {
     let dlg = SettingsDialog::new().unwrap();
-    let tree: Vec<TreeRow> = ["General", "Dialogs 1", "Git", "Remote"]
-        .iter()
-        .enumerate()
-        .map(|(i, l)| TreeRow {
-            label: (*l).into(),
-            depth: (i == 3) as i32,
-        })
-        .collect();
-    dlg.set_tree(ModelRc::new(VecModel::from(tree)));
+    dlg.set_categories(strings(&["General", "File manager", "Log", "Git"]));
     dlg
 }
 
@@ -666,47 +658,84 @@ fn settings_ok_cancel_apply() {
     assert_eq!(apply.get(), 1);
 }
 
+/// Alt+A is Apply with the context menu section shown: "Select/deselect
+/// all" is gone (#204).
 #[test]
-fn settings_page_navigation() {
+fn settings_alt_a_is_apply_on_the_context_menu() {
     init();
     let dlg = settings_dialog();
-    let (page, on_page) = last_int();
-    dlg.on_page_selected(on_page);
-    dlg.set_page(1);
+    enable_access_keys!(dlg);
+    let (apply, on_apply) = counter();
+    dlg.on_apply(on_apply);
+    dlg.set_category(1);
+    dlg.set_sections(ModelRc::new(VecModel::from(vec![SectionRow {
+        title: "Context menu".into(),
+        description: "".into(),
+        kind: 3,
+    }])));
+    dlg.set_menu_rows(ModelRc::new(VecModel::from(vec![MenuRow {
+        label: "Pull...".into(),
+        help: "Pulls".into(),
+        top: false,
+        shift: false,
+    }])));
+    dlg.set_apply_enabled(true);
+    dlg.show().unwrap();
+    alt(dlg.window(), "a");
+    assert_eq!(apply.get(), 1);
+}
+
+#[test]
+fn settings_category_navigation() {
+    init();
+    let dlg = settings_dialog();
+    let (cat, on_cat) = last_int();
+    dlg.on_category_selected(on_cat);
+    dlg.set_category(1);
     dlg.show().unwrap();
     ctrl(dlg.window(), K::Tab);
-    assert_eq!(page.get(), 2);
+    assert_eq!(cat.get(), 2);
     chord(dlg.window(), [K::Control, K::Shift], K::Tab);
-    assert_eq!(page.get(), 0);
+    assert_eq!(cat.get(), 0);
     ctrl(dlg.window(), K::PageDown);
-    assert_eq!(page.get(), 2);
+    assert_eq!(cat.get(), 2);
     ctrl(dlg.window(), K::PageUp);
-    assert_eq!(page.get(), 0);
+    assert_eq!(cat.get(), 0);
     // Cycling at both ends.
-    dlg.set_page(3);
+    dlg.set_category(3);
     ctrl(dlg.window(), K::Tab);
-    assert_eq!(page.get(), 0);
-    dlg.set_page(0);
+    assert_eq!(cat.get(), 0);
+    dlg.set_category(0);
     ctrl(dlg.window(), K::PageUp);
-    assert_eq!(page.get(), 3);
-    // The page tree has the focus: arrows move between pages.
-    dlg.set_page(1);
+    assert_eq!(cat.get(), 3);
+    // The category list has the focus: arrows move between categories.
+    dlg.set_category(1);
     press(dlg.window(), K::DownArrow);
-    assert_eq!(page.get(), 2);
+    assert_eq!(cat.get(), 2);
     press(dlg.window(), K::Home);
-    assert_eq!(page.get(), 0);
+    assert_eq!(cat.get(), 0);
+    press(dlg.window(), K::End);
+    assert_eq!(cat.get(), 3);
+    dlg.set_category(2);
+    press(dlg.window(), K::UpArrow);
+    assert_eq!(cat.get(), 1);
 }
 
 #[test]
 fn settings_ctrl_tab_works_from_an_edit() {
     init();
     let dlg = settings_dialog();
-    let (page, on_page) = last_int();
+    let (cat, on_cat) = last_int();
     let (ok, on_ok) = counter();
     let (edited, on_edited) = counter();
-    dlg.on_page_selected(on_page);
+    dlg.on_category_selected(on_cat);
     dlg.on_ok(on_ok);
     dlg.on_opt_text(move |_, _| on_edited());
+    dlg.set_sections(ModelRc::new(VecModel::from(vec![SectionRow {
+        title: "Section".into(),
+        description: "".into(),
+        kind: 0,
+    }])));
     dlg.set_rows(ModelRc::new(VecModel::from(vec![OptRow {
         kind: 4,
         label: "Value".into(),
@@ -714,8 +743,8 @@ fn settings_ctrl_tab_works_from_an_edit() {
         ..Default::default()
     }])));
     dlg.show().unwrap();
-    // Tab from the tree to the edit; Ctrl+Tab still switches pages from there,
-    // and Enter in the edit is OK.
+    // Tab from the category list to the edit; Ctrl+Tab still switches
+    // categories from there, and Enter in the edit is OK.
     for _ in 0..6 {
         press(dlg.window(), K::Tab);
         type_text(dlg.window(), "z");
@@ -725,7 +754,7 @@ fn settings_ctrl_tab_works_from_an_edit() {
     }
     assert!(edited.get() > 0, "Tab never reached the option edit");
     ctrl(dlg.window(), K::Tab);
-    assert_eq!(page.get(), 1);
+    assert_eq!(cat.get(), 1);
     press(dlg.window(), K::Return);
     assert_eq!(ok.get(), 1);
 }

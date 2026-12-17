@@ -1,4 +1,5 @@
-// CSettings: tree-view property sheet (TortoiseProc/Settings/Settings.cpp).
+// CSettings (TortoiseProc/Settings/Settings.cpp), redesigned (#204): a sidebar
+// of categories, each category's sections as cards, an explanation under each setting.
 import { Button, CheckBox, LineEdit, TextEdit, ComboBox, ListView, ScrollView, VerticalBox, HorizontalBox, Palette } from "std-widgets.slint";
 import { NoticeBar, KoopaWindow, DialogKeys, SpaceActivate, Theme } from "@koopagit_ui_common";
 
@@ -7,6 +8,10 @@ import { NoticeBar, KoopaWindow, DialogKeys, SpaceActivate, Theme } from "@koopa
 export struct OptRow {
     kind: int,
     label: string,
+    // The explanation under the label.
+    help: string,
+    // The index of the row's section in the category.
+    section: int,
     text: string,
     checked: bool,
     tri: int,
@@ -18,21 +23,27 @@ export struct OptRow {
     swatch: color,
 }
 
-export struct TreeRow {
-    label: string,
-    depth: int,
+// One section of the shown category. kind: 0 plain, 1 config source,
+// 2 side list (Remotes, Hook scripts), 3 context menu, 4 Advanced.
+export struct SectionRow {
+    title: string,
+    description: string,
+    kind: int,
 }
 
-export struct CheckRow {
+// One entry of the context menu table.
+export struct MenuRow {
     label: string,
-    checked: bool,
+    help: string,
+    top: bool,
+    shift: bool,
 }
 
 export struct KvRow {
     key: string,
     value: string,
-    // false for a value KoopaGit does not read ("not available").
     enabled: bool,
+    help: string,
 }
 
 // Tri-state checkbox: 0 unchecked, 1 checked, 2 indeterminate ("not set").
@@ -128,17 +139,286 @@ component Radio inherits Rectangle {
     }
 }
 
+
+// The muted explanation under a setting.
+component Help inherits Text {
+    font-size: 12px;
+    color: Theme.muted;
+    wrap: word-wrap;
+}
+
+// A section's card, drawn like the other panels.
+component Card inherits Rectangle {
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    border-radius: Theme.panel-radius;
+}
+
+// One setting: its control, its label and its explanation under the label.
+component OptView inherits VerticalLayout {
+    in property <OptRow> opt;
+    // The first row of its section, or the first under a group heading: no
+    // separator line above it.
+    in property <bool> first;
+    callback text-edited(string);
+    callback checked-changed(bool);
+    callback tri-changed(int);
+    callback index-changed(int);
+    callback inherit-changed(bool);
+    callback button-clicked();
+    callback accepted();
+
+    padding-top: root.first ? 4px : 8px;
+    padding-bottom: 8px;
+    spacing: 4px;
+
+    if !root.first: Rectangle {
+        height: 1px;
+        background: Theme.border;
+    }
+    if root.opt.kind == 0: Text {
+        text: root.opt.label;
+        font-size: 12px;
+        font-weight: 600;
+        color: Theme.muted;
+    }
+    if root.opt.kind == 1: Text {
+        text: root.opt.label;
+        wrap: word-wrap;
+        color: Palette.foreground.with-alpha(0.75);
+    }
+    if root.opt.kind == 2: VerticalLayout {
+        spacing: 2px;
+        CheckBox {
+            text: root.opt.label;
+            checked: root.opt.checked;
+            enabled: root.opt.enabled;
+            toggled => { root.checked-changed(self.checked); }
+        }
+        if root.opt.help != "": HorizontalLayout {
+            padding-left: 20px;
+            Help { text: root.opt.help; }
+        }
+    }
+    if root.opt.kind == 3: VerticalLayout {
+        spacing: 2px;
+        TriCheck {
+            height: 22px;
+            text: root.opt.label;
+            state: root.opt.tri;
+            enabled: root.opt.enabled;
+            changed(s) => { root.tri-changed(s); }
+        }
+        if root.opt.help != "": HorizontalLayout {
+            padding-left: 22px;
+            Help { text: root.opt.help; }
+        }
+    }
+    if (root.opt.kind == 4 || root.opt.kind == 6) && root.opt.label == "": LineEdit {
+        text: root.opt.text;
+        enabled: root.opt.enabled && !root.opt.inherited;
+        edited(t) => { root.text-edited(t); }
+        accepted => { root.accepted(); }
+    }
+    if (root.opt.kind == 4 || root.opt.kind == 6) && root.opt.label != "": HorizontalLayout {
+        spacing: 12px;
+        VerticalLayout {
+            spacing: 2px;
+            alignment: center;
+            Text { text: root.opt.label; wrap: word-wrap; }
+            if root.opt.help != "": Help { text: root.opt.help; }
+        }
+        VerticalLayout {
+            alignment: center;
+            LineEdit {
+                width: 220px;
+                text: root.opt.text;
+                enabled: root.opt.enabled && !root.opt.inherited;
+                input-type: root.opt.kind == 6 ? InputType.number : InputType.text;
+                edited(t) => { root.text-edited(t); }
+                accepted => { root.accepted(); }
+            }
+        }
+        if root.opt.inherit-visible: VerticalLayout {
+            alignment: center;
+            CheckBox {
+                width: 80px;
+                text: "inherit";
+                checked: root.opt.inherited;
+                enabled: root.opt.enabled;
+                toggled => { root.inherit-changed(self.checked); }
+            }
+        }
+    }
+    if root.opt.kind == 5: VerticalLayout {
+        spacing: 4px;
+        HorizontalLayout {
+            spacing: 12px;
+            Text { text: root.opt.label; wrap: word-wrap; vertical-alignment: center; }
+            if root.opt.inherit-visible: CheckBox {
+                width: 80px;
+                text: "inherit";
+                checked: root.opt.inherited;
+                enabled: root.opt.enabled;
+                toggled => { root.inherit-changed(self.checked); }
+            }
+        }
+        if root.opt.help != "": Help { text: root.opt.help; }
+        TextEdit {
+            height: 70px;
+            text: root.opt.text;
+            enabled: root.opt.enabled && !root.opt.inherited;
+            edited(t) => { root.text-edited(t); }
+        }
+    }
+    if root.opt.kind == 7: HorizontalLayout {
+        spacing: 12px;
+        VerticalLayout {
+            spacing: 2px;
+            alignment: center;
+            Text { text: root.opt.label; wrap: word-wrap; }
+            if root.opt.help != "": Help { text: root.opt.help; }
+        }
+        VerticalLayout {
+            alignment: center;
+            ComboBox {
+                width: 220px;
+                model: root.opt.choices;
+                current-index: root.opt.index;
+                enabled: root.opt.enabled;
+                selected => { root.index-changed(self.current-index); }
+            }
+        }
+    }
+    if root.opt.kind == 8: VerticalLayout {
+        spacing: 4px;
+        if root.opt.label != "": Text { text: root.opt.label; wrap: word-wrap; }
+        if root.opt.help != "": Help { text: root.opt.help; }
+        HorizontalLayout {
+            spacing: 16px;
+            alignment: start;
+            for c[j] in root.opt.choices: Radio {
+                height: 22px;
+                text: c;
+                selected: j == root.opt.index;
+                enabled: root.opt.enabled;
+                clicked => { root.index-changed(j); }
+            }
+        }
+    }
+    if root.opt.kind == 9: HorizontalLayout {
+        spacing: 12px;
+        alignment: start;
+        Button {
+            text: root.opt.label;
+            enabled: root.opt.enabled;
+            clicked => { root.button-clicked(); }
+        }
+        if root.opt.help != "": Help {
+            vertical-alignment: center;
+            text: root.opt.help;
+        }
+    }
+    if root.opt.kind == 11: HorizontalLayout {
+        spacing: 12px;
+        VerticalLayout {
+            spacing: 2px;
+            alignment: center;
+            Text { text: root.opt.label; wrap: word-wrap; }
+            if root.opt.help != "": Help { text: root.opt.help; }
+        }
+        Rectangle {
+            width: 40px;
+            height: 22px;
+            y: (parent.height - self.height) / 2;
+            border-width: 1px;
+            border-color: Palette.border;
+            background: root.opt.swatch;
+        }
+        VerticalLayout {
+            alignment: center;
+            LineEdit {
+                width: 110px;
+                text: root.opt.text;
+                enabled: root.opt.enabled;
+                placeholder-text: "#RRGGBB";
+                edited(t) => { root.text-edited(t); }
+                accepted => { root.accepted(); }
+            }
+        }
+    }
+    if root.opt.kind == 10: HorizontalLayout {
+        spacing: 12px;
+        VerticalLayout {
+            spacing: 2px;
+            alignment: center;
+            Text { text: root.opt.label; wrap: word-wrap; }
+            if root.opt.help != "": Help { text: root.opt.help; }
+        }
+        Text {
+            width: 60px;
+            text: root.opt.text;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            alignment: center;
+            Button {
+                width: 90px;
+                text: "Clear";
+                enabled: root.opt.enabled;
+                clicked => { root.button-clicked(); }
+            }
+        }
+    }
+}
+
+// The rows of one section, out of the category's rows.
+component SectionRows inherits VerticalLayout {
+    in property <[OptRow]> rows;
+    in property <int> section;
+    callback opt-text(int, string);
+    callback opt-checked(int, bool);
+    callback opt-tri(int, int);
+    callback opt-index(int, int);
+    callback opt-inherit(int, bool);
+    callback opt-button(int);
+    callback accepted();
+
+    for row[i] in root.rows: VerticalLayout {
+        if row.section == root.section: OptView {
+            opt: row;
+            first: i == 0 || root.rows[i - 1].section != root.section || root.rows[i - 1].kind == 0;
+            text-edited(t) => { root.opt-text(i, t); }
+            checked-changed(c) => { root.opt-checked(i, c); }
+            tri-changed(s) => { root.opt-tri(i, s); }
+            index-changed(j) => { root.opt-index(i, j); }
+            inherit-changed(c) => { root.opt-inherit(i, c); }
+            button-clicked => { root.opt-button(i); }
+            accepted => { root.accepted(); }
+        }
+    }
+}
+
 export component SettingsDialog inherits KoopaWindow {
     in property <string> dialog-title: "Settings - KoopaGit";
-    in property <[TreeRow]> tree;
-    in-out property <int> page;
-    in property <string> page-title;
-    in property <bool> stub;
+    in property <[string]> categories;
+    in-out property <int> category;
+    in property <string> category-title;
+    in property <string> category-description;
+    in property <[SectionRow]> sections;
+    // The section at the top of the visible part of the page.
+    in-out property <int> current-section;
+    // A request to scroll to a section: the card of `jump-section` scrolls
+    // into view when `jump-tick` changes.
+    in-out property <int> jump-section: -1;
+    in-out property <int> jump-tick;
 
-    in property <bool> show-checklist;
-    in property <string> checklist-caption;
-    in property <string> checklist-note;
-    in-out property <[CheckRow]> checklist;
+    // The file manager's name, as the context menu section says it.
+    in property <string> file-manager: "the file manager";
+    in property <string> context-menu-legend;
+    in-out property <[MenuRow]> menu-rows;
 
     in property <bool> show-config-source;
     in property <[string]> scope-labels;
@@ -149,11 +429,9 @@ export component SettingsDialog inherits KoopaWindow {
 
     in property <bool> show-remotes;
     in property <string> side-caption: "Remote:";
-    in property <float> side-width: 160;
     in property <[string]> remotes;
     in-out property <int> remote-index: -1;
 
-    in property <bool> show-advanced;
     in-out property <[KvRow]> advanced;
 
     in-out property <[OptRow]> rows;
@@ -166,16 +444,16 @@ export component SettingsDialog inherits KoopaWindow {
     in property <string> notice-check-text;
     in-out property <bool> notice-checked;
 
-    callback page-selected(int);
+    callback category-selected(int);
     callback opt-text(int, string);
     callback opt-checked(int, bool);
     callback opt-tri(int, int);
     callback opt-index(int, int);
     callback opt-inherit(int, bool);
     callback opt-button(int);
-    callback checklist-toggled(int, bool);
-    callback checklist-select-all();
-    callback checklist-restore-default();
+    callback menu-top-toggled(int, bool);
+    callback menu-shift-toggled(int, bool);
+    callback menu-restore-default();
     callback scope-changed(int);
     callback save-to-changed(int);
     callback remote-selected(int);
@@ -191,100 +469,159 @@ export component SettingsDialog inherits KoopaWindow {
     min-width: 640px;
     min-height: 480px;
 
-    function next-page() {
-        if (root.tree.length > 0) {
-            root.page-selected(Math.mod(root.page + 1, root.tree.length));
+    function next-category() {
+        if (root.categories.length > 0) {
+            root.category-selected(Math.mod(root.category + 1, root.categories.length));
         }
     }
-    function previous-page() {
-        if (root.tree.length > 0) {
-            root.page-selected(Math.mod(root.page - 1 + root.tree.length, root.tree.length));
+    function previous-category() {
+        if (root.categories.length > 0) {
+            root.category-selected(Math.mod(root.category - 1 + root.categories.length, root.categories.length));
         }
+    }
+    // Scrolls the page so that content offset `y` is at the top.
+    function scroll-to(y: length) {
+        sv.content-y = max(min(0px, -y), min(0px, sv.visible-height - sv.content-height));
+    }
+    // Scrolls to section `s` of the current category.
+    public function jump-to-section(s: int) {
+        root.current-section = s;
+        root.jump-section = s;
+        root.jump-tick += 1;
     }
 
-    // The page tree has the focus initially.
-    forward-focus: tree-keys;
+    changed category => {
+        sv.content-y = 0;
+        root.current-section = 0;
+    }
+
+    // The category list has the focus initially.
+    forward-focus: category-keys;
     keys := DialogKeys {
         ok => { root.ok(); }
         cancel => { root.cancel(); }
-        // Property sheet "&Apply" (system caption, inferred). The Context Menu page's
-        // "Select/deselect &all" shares the letter and wins while that page is shown.
+        // Property sheet "&Apply" (system caption, inferred).
         access-key(k) => {
-            if (k == "a" && root.show-checklist) { root.checklist-select-all(); return true; }
             if (k == "a") { if (root.apply-enabled) { root.apply(); } return true; }
             false
         }
-        // CTreePropSheet: Ctrl+Tab / Ctrl+PgDn next page, Ctrl+Shift+Tab / Ctrl+PgUp
-        // previous page (cycling, as the tree is walked in order).
+        // CTreePropSheet: Ctrl+Tab / Ctrl+PgDn next category, Ctrl+Shift+Tab /
+        // Ctrl+PgUp previous category, cycling at the ends.
         KeyBinding {
             keys: @keys(Control + Tab);
-            activated => { root.next-page(); }
+            activated => { root.next-category(); }
         }
         KeyBinding {
             keys: @keys(Control + Shift + Tab);
-            activated => { root.previous-page(); }
+            activated => { root.previous-category(); }
         }
         KeyBinding {
             keys: @keys(Control + Shift? + Backtab);
-            activated => { root.previous-page(); }
+            activated => { root.previous-category(); }
         }
         KeyBinding {
             keys: @keys(Control + PageDown);
-            activated => { root.next-page(); }
+            activated => { root.next-category(); }
         }
         KeyBinding {
             keys: @keys(Control + PageUp);
-            activated => { root.previous-page(); }
+            activated => { root.previous-category(); }
         }
-        VerticalBox {
+        VerticalLayout {
             HorizontalLayout {
-                spacing: 8px;
                 vertical-stretch: 1;
-                // The page tree: Up/Down/Home/End move between pages.
-                tree-keys := FocusScope {
-                    width: 220px;
-                    key-pressed(e) => {
-                        if (e.modifiers.control || e.modifiers.alt || e.modifiers.meta) { return reject; }
-                        if (root.tree.length == 0) { return reject; }
-                        if (e.text == Key.UpArrow) { root.page-selected(max(0, root.page - 1)); return accept; }
-                        if (e.text == Key.DownArrow) { root.page-selected(min(root.tree.length - 1, root.page + 1)); return accept; }
-                        if (e.text == Key.Home) { root.page-selected(0); return accept; }
-                        if (e.text == Key.End) { root.page-selected(root.tree.length - 1); return accept; }
-                        reject
-                    }
+                // The sidebar: the categories, and the sections of the selected one.
+                Rectangle {
+                    width: 210px;
+                    background: Theme.side-bg;
                     Rectangle {
-                        border-width: 1px;
-                        border-color: tree-keys.has-focus ? Palette.accent-background : Palette.border;
-                        border-radius: Theme.panel-radius;
-                        background: Theme.surface;
-                        clip: Theme.modern;
-                        ListView {
-                            for item[i] in root.tree: Rectangle {
-                                height: 24px;
-                                background: i == root.page ? Palette.selection-background : transparent;
-                                Text {
-                                    x: 8px + item.depth * 16px;
-                                    text: item.label;
-                                    vertical-alignment: center;
-                                    height: parent.height;
-                                    color: i == root.page ? Palette.selection-foreground : Palette.foreground;
-                                }
-                                TouchArea {
-                                    clicked => {
-                                        tree-keys.focus();
-                                        root.page-selected(i);
+                        x: parent.width - 1px;
+                        width: 1px;
+                        background: Theme.border;
+                    }
+                    VerticalLayout {
+                        padding: 10px;
+                        padding-right: 11px;
+                        spacing: 6px;
+                        // Up/Down/Home/End move between categories.
+                        category-keys := FocusScope {
+                            key-pressed(e) => {
+                                if (e.modifiers.control || e.modifiers.alt || e.modifiers.meta) { return reject; }
+                                if (root.categories.length == 0) { return reject; }
+                                if (e.text == Key.UpArrow) { root.category-selected(max(0, root.category - 1)); return accept; }
+                                if (e.text == Key.DownArrow) { root.category-selected(min(root.categories.length - 1, root.category + 1)); return accept; }
+                                if (e.text == Key.Home) { root.category-selected(0); return accept; }
+                                if (e.text == Key.End) { root.category-selected(root.categories.length - 1); return accept; }
+                                reject
+                            }
+                            VerticalLayout {
+                                alignment: start;
+                                spacing: 1px;
+                                for label[c] in root.categories: VerticalLayout {
+                                    Rectangle {
+                                        height: 28px;
+                                        border-radius: Theme.row-radius;
+                                        border-width: c == root.category && category-keys.has-focus ? 1px : 0px;
+                                        border-color: Theme.focus-ring;
+                                        background: c == root.category ? Theme.selection : transparent;
+                                        Text {
+                                            x: 10px;
+                                            width: parent.width - 14px;
+                                            height: parent.height;
+                                            text: label;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                            font-weight: c == root.category ? 700 : 400;
+                                        }
+                                        TouchArea {
+                                            clicked => {
+                                                category-keys.focus();
+                                                root.category-selected(c);
+                                            }
+                                        }
+                                    }
+                                    if c == root.category: VerticalLayout {
+                                        padding-bottom: 4px;
+                                        for sec[s] in root.sections: Rectangle {
+                                            height: 22px;
+                                            Text {
+                                                x: 24px;
+                                                width: parent.width - 28px;
+                                                height: parent.height;
+                                                text: sec.title;
+                                                font-size: 12px;
+                                                vertical-alignment: center;
+                                                overflow: elide;
+                                                color: s == root.current-section ? Theme.accent : Theme.muted;
+                                            }
+                                            TouchArea {
+                                                clicked => {
+                                                    category-keys.focus();
+                                                    root.jump-to-section(s);
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                 }
+                // The category page.
                 VerticalLayout {
-                    spacing: 6px;
+                    padding: 16px;
+                    padding-left: 20px;
+                    padding-bottom: 8px;
+                    spacing: 8px;
                     Text {
-                        text: root.page-title;
-                        font-size: 16px;
+                        text: root.category-title;
+                        font-size: 18px;
                         font-weight: 700;
+                    }
+                    Text {
+                        text: root.category-description;
+                        color: Theme.muted;
+                        wrap: word-wrap;
                     }
                     NoticeBar {
                         text: root.notice-text;
@@ -295,255 +632,247 @@ export component SettingsDialog inherits KoopaWindow {
                         checked <=> root.notice-checked;
                         clicked(i) => { root.notice-clicked(i); }
                     }
-                    if root.show-config-source: HorizontalLayout {
-                        spacing: 12px;
-                        Text { text: "Config source:"; vertical-alignment: center; }
-                        for label[i] in root.scope-labels: Radio {
-                            text: label;
-                            selected: i == root.scope-index;
-                            enabled: root.scope-enabled[i];
-                            clicked => {
-                                root.scope-index = i;
-                                root.scope-changed(i);
-                            }
-                        }
-                        Rectangle { horizontal-stretch: 1; }
-                    }
-                    if root.show-config-source: HorizontalLayout {
-                        spacing: 12px;
-                        Text { text: "Save to:"; vertical-alignment: center; }
-                        ComboBox {
-                            width: 120px;
-                            model: root.save-to-labels;
-                            current-index <=> root.save-to-index;
-                            selected => { root.save-to-changed(self.current-index); }
-                        }
-                        Rectangle { horizontal-stretch: 1; }
-                    }
-                    HorizontalLayout {
-                        spacing: 8px;
+                    sv := ScrollView {
                         vertical-stretch: 1;
-                        if root.show-remotes: VerticalLayout {
-                            width: root.side-width * 1px;
-                            spacing: 4px;
-                            Text { text: root.side-caption; }
-                            // A tab stop; Up/Down/Home/End move the selection.
-                            remote-keys := FocusScope {
-                                key-pressed(e) => {
-                                    if (e.modifiers.control || e.modifiers.alt || e.modifiers.meta) { return reject; }
-                                    if (root.remotes.length == 0) { return reject; }
-                                    if (e.text == Key.UpArrow) { root.remote-selected(max(0, root.remote-index - 1)); return accept; }
-                                    if (e.text == Key.DownArrow) { root.remote-selected(min(root.remotes.length - 1, root.remote-index + 1)); return accept; }
-                                    if (e.text == Key.Home) { root.remote-selected(0); return accept; }
-                                    if (e.text == Key.End) { root.remote-selected(root.remotes.length - 1); return accept; }
-                                    reject
+                        content := VerticalLayout {
+                            padding-right: 12px;
+                            padding-bottom: 8px;
+                            spacing: 12px;
+                            alignment: start;
+                            for sec[s] in root.sections: VerticalLayout {
+                                // The card's offset in the page.
+                                property <length> top: self.absolute-position.y - content.absolute-position.y;
+                                property <int> want: root.jump-section == s ? root.jump-tick : 0;
+                                property <bool> at-top: self.top <= -sv.content-y + 24px
+                                    && self.top + self.height > -sv.content-y + 24px;
+                                changed want => {
+                                    if (self.want > 0) { root.scroll-to(self.top); }
                                 }
-                                Rectangle {
-                                    border-width: 1px;
-                                    border-color: remote-keys.has-focus ? Palette.accent-background : Palette.border;
-                                    border-radius: Theme.panel-radius;
-                                    background: Theme.surface;
-                                    clip: Theme.modern;
-                                    ListView {
-                                        for r[i] in root.remotes: Rectangle {
-                                            height: 22px;
-                                            background: i == root.remote-index ? Palette.selection-background : transparent;
-                                            Text {
-                                                x: 6px;
-                                                text: r;
-                                                height: parent.height;
-                                                vertical-alignment: center;
-                                                color: i == root.remote-index ? Palette.selection-foreground : Palette.foreground;
+                                changed at-top => {
+                                    if (self.at-top) { root.current-section = s; }
+                                }
+                                spacing: 12px;
+                                Card {
+                                    VerticalLayout {
+                                        padding: 14px;
+                                        padding-top: 12px;
+                                        spacing: 6px;
+                                        Text {
+                                            text: sec.title;
+                                            font-size: 14px;
+                                            font-weight: 600;
+                                        }
+                                        if sec.kind == 3: VerticalLayout {
+                                            spacing: 6px;
+                                            Text { text: sec.description; wrap: word-wrap; }
+                                            Help { text: root.context-menu-legend; }
+                                        }
+                                        if sec.kind != 1 && sec.kind != 3 && sec.description != "": Help {
+                                            text: sec.description;
+                                        }
+                                        // The config levels, at the top of the card.
+                                        if sec.kind == 1 && root.show-config-source: VerticalLayout {
+                                            spacing: 6px;
+                                            HorizontalLayout {
+                                                spacing: 12px;
+                                                Text { text: "Config source:"; vertical-alignment: center; }
+                                                for label[i] in root.scope-labels: Radio {
+                                                    height: 22px;
+                                                    text: label;
+                                                    selected: i == root.scope-index;
+                                                    enabled: root.scope-enabled[i];
+                                                    clicked => {
+                                                        root.scope-index = i;
+                                                        root.scope-changed(i);
+                                                    }
+                                                }
+                                                Rectangle { horizontal-stretch: 1; }
                                             }
-                                            TouchArea {
-                                                clicked => {
-                                                    remote-keys.focus();
-                                                    root.remote-selected(i);
+                                            HorizontalLayout {
+                                                spacing: 12px;
+                                                Text { text: "Save to:"; vertical-alignment: center; }
+                                                ComboBox {
+                                                    width: 120px;
+                                                    model: root.save-to-labels;
+                                                    current-index <=> root.save-to-index;
+                                                    selected => { root.save-to-changed(self.current-index); }
+                                                }
+                                                Rectangle { horizontal-stretch: 1; }
+                                            }
+                                            Help { text: sec.description; }
+                                        }
+                                        // The context menu table.
+                                        if sec.kind == 3: HorizontalLayout {
+                                            spacing: 16px;
+                                            VerticalLayout {
+                                                horizontal-stretch: 1;
+                                                HorizontalLayout {
+                                                    padding-bottom: 4px;
+                                                    Text { text: "Entry"; font-size: 12px; font-weight: 600; color: Theme.muted; horizontal-stretch: 1; }
+                                                    Text { text: "Top level"; width: 76px; font-size: 12px; font-weight: 600; color: Theme.muted; horizontal-alignment: center; }
+                                                    Text { text: "Only with Shift"; width: 96px; font-size: 12px; font-weight: 600; color: Theme.muted; horizontal-alignment: center; }
+                                                }
+                                                for m[i] in root.menu-rows: VerticalLayout {
+                                                    Rectangle { height: 1px; background: Theme.border; }
+                                                    HorizontalLayout {
+                                                        height: 26px;
+                                                        Rectangle {
+                                                            horizontal-stretch: 1;
+                                                            Text {
+                                                                x: 0;
+                                                                width: parent.width;
+                                                                height: parent.height;
+                                                                text: m.label;
+                                                                vertical-alignment: center;
+                                                                overflow: elide;
+                                                            }
+                                                            TouchArea { }
+                                                            Tooltip { text: @markdown("\{m.help}"); }
+                                                        }
+                                                        HorizontalLayout {
+                                                            width: 76px;
+                                                            alignment: center;
+                                                            CheckBox {
+                                                                checked: m.top;
+                                                                accessible-label: m.label + ": Top level";
+                                                                toggled => { root.menu-top-toggled(i, self.checked); }
+                                                            }
+                                                        }
+                                                        HorizontalLayout {
+                                                            width: 96px;
+                                                            alignment: center;
+                                                            CheckBox {
+                                                                checked: m.shift;
+                                                                accessible-label: m.label + ": Only with Shift";
+                                                                toggled => { root.menu-shift-toggled(i, self.checked); }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        if sec.kind == 3: HorizontalLayout {
+                                            padding-top: 6px;
+                                            alignment: start;
+                                            Button { text: "Restore Default"; clicked => { root.menu-restore-default(); } }
+                                        }
+                                        // The Remote or Hook list at the left of the fields.
+                                        if sec.kind == 2: HorizontalLayout {
+                                            spacing: 12px;
+                                            if root.show-remotes: VerticalLayout {
+                                                width: 160px;
+                                                spacing: 4px;
+                                                alignment: start;
+                                                Text { text: root.side-caption; }
+                                                // A tab stop; Up/Down/Home/End move the selection.
+                                                remote-keys := FocusScope {
+                                                    height: 260px;
+                                                    key-pressed(e) => {
+                                                        if (e.modifiers.control || e.modifiers.alt || e.modifiers.meta) { return reject; }
+                                                        if (root.remotes.length == 0) { return reject; }
+                                                        if (e.text == Key.UpArrow) { root.remote-selected(max(0, root.remote-index - 1)); return accept; }
+                                                        if (e.text == Key.DownArrow) { root.remote-selected(min(root.remotes.length - 1, root.remote-index + 1)); return accept; }
+                                                        if (e.text == Key.Home) { root.remote-selected(0); return accept; }
+                                                        if (e.text == Key.End) { root.remote-selected(root.remotes.length - 1); return accept; }
+                                                        reject
+                                                    }
+                                                    Rectangle {
+                                                        border-width: 1px;
+                                                        border-color: remote-keys.has-focus ? Palette.accent-background : Palette.border;
+                                                        border-radius: Theme.panel-radius;
+                                                        background: Theme.surface;
+                                                        clip: Theme.modern;
+                                                        ListView {
+                                                            for r[i] in root.remotes: Rectangle {
+                                                                height: 22px;
+                                                                background: i == root.remote-index ? Palette.selection-background : transparent;
+                                                                Text {
+                                                                    x: 6px;
+                                                                    width: parent.width - 8px;
+                                                                    text: r;
+                                                                    height: parent.height;
+                                                                    vertical-alignment: center;
+                                                                    overflow: elide;
+                                                                    color: i == root.remote-index ? Palette.selection-foreground : Palette.foreground;
+                                                                }
+                                                                TouchArea {
+                                                                    clicked => {
+                                                                        remote-keys.focus();
+                                                                        root.remote-selected(i);
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            SectionRows {
+                                                rows: root.rows;
+                                                section: s;
+                                                opt-text(i, t) => { root.opt-text(i, t); }
+                                                opt-checked(i, c) => { root.opt-checked(i, c); }
+                                                opt-tri(i, v) => { root.opt-tri(i, v); }
+                                                opt-index(i, v) => { root.opt-index(i, v); }
+                                                opt-inherit(i, c) => { root.opt-inherit(i, c); }
+                                                opt-button(i) => { root.opt-button(i); }
+                                                accepted => { root.ok(); }
+                                            }
+                                        }
+                                        if sec.kind != 2 && sec.kind != 3: SectionRows {
+                                            rows: root.rows;
+                                            section: s;
+                                            opt-text(i, t) => { root.opt-text(i, t); }
+                                            opt-checked(i, c) => { root.opt-checked(i, c); }
+                                            opt-tri(i, v) => { root.opt-tri(i, v); }
+                                            opt-index(i, v) => { root.opt-index(i, v); }
+                                            opt-inherit(i, c) => { root.opt-inherit(i, c); }
+                                            opt-button(i) => { root.opt-button(i); }
+                                            accepted => { root.ok(); }
+                                        }
+                                        // The Advanced values, each with its explanation.
+                                        if sec.kind == 4: VerticalLayout {
+                                            for kv[i] in root.advanced: VerticalLayout {
+                                                padding-top: 8px;
+                                                padding-bottom: 8px;
+                                                spacing: 4px;
+                                                if i > 0: Rectangle { height: 1px; background: Theme.border; }
+                                                HorizontalLayout {
+                                                    spacing: 12px;
+                                                    VerticalLayout {
+                                                        spacing: 2px;
+                                                        alignment: center;
+                                                        Text { text: kv.key; overflow: elide; }
+                                                        if kv.help != "": Help { text: kv.help; }
+                                                    }
+                                                    VerticalLayout {
+                                                        alignment: center;
+                                                        LineEdit {
+                                                            width: 160px;
+                                                            text: kv.value;
+                                                            enabled: kv.enabled;
+                                                            edited(t) => { root.advanced-edited(i, t); }
+                                                            accepted => { root.ok(); }
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
                                     }
                                 }
-                            }
-                        }
-                        ScrollView {
-                            VerticalLayout {
-                                spacing: 6px;
-                                alignment: start;
-                                if root.stub: Text {
-                                    text: "Not available in KoopaGit yet.";
-                                    color: Palette.foreground.with-alpha(0.6);
-                                }
-                                if root.show-checklist: VerticalLayout {
-                                    spacing: 4px;
-                                    Text { text: root.checklist-caption; wrap: word-wrap; font-weight: 600; }
-                                    Text { text: root.checklist-note; wrap: word-wrap; }
-                                    Rectangle {
-                                        height: 260px;
-                                        border-width: 1px;
-                                        border-color: Palette.border;
-                                        border-radius: Theme.panel-radius;
-                                        background: Theme.surface;
-                                        clip: Theme.modern;
-                                        ListView {
-                                            for c[i] in root.checklist: CheckBox {
-                                                height: 24px;
-                                                text: c.label;
-                                                checked: c.checked;
-                                                toggled => { root.checklist-toggled(i, self.checked); }
-                                            }
-                                        }
-                                    }
-                                    HorizontalLayout {
-                                        spacing: 8px;
-                                        alignment: start;
-                                        Button { text: "Select/deselect all"; clicked => { root.checklist-select-all(); } }
-                                        Button { text: "Restore Default"; clicked => { root.checklist-restore-default(); } }
-                                    }
-                                }
-                                for row[i] in root.rows: VerticalLayout {
-                                    if row.kind == 0: Text {
-                                        text: row.label;
-                                        font-weight: 700;
-                                    }
-                                    if row.kind == 1: Text {
-                                        text: row.label;
-                                        wrap: word-wrap;
-                                        color: Palette.foreground.with-alpha(0.75);
-                                    }
-                                    if row.kind == 2: CheckBox {
-                                        text: row.label;
-                                        checked: row.checked;
-                                        enabled: row.enabled;
-                                        toggled => { root.opt-checked(i, self.checked); }
-                                    }
-                                    if row.kind == 3: TriCheck {
-                                        text: row.label;
-                                        state: row.tri;
-                                        enabled: row.enabled;
-                                        changed(s) => { root.opt-tri(i, s); }
-                                    }
-                                    if row.kind == 4 || row.kind == 6: HorizontalLayout {
-                                        spacing: 8px;
-                                        if row.label != "": Text {
-                                            text: row.label;
-                                            width: 230px;
-                                            wrap: word-wrap;
-                                            vertical-alignment: center;
-                                        }
-                                        LineEdit {
-                                            text: row.text;
-                                            enabled: row.enabled && !row.inherited;
-                                            input-type: row.kind == 6 ? InputType.number : InputType.text;
-                                            edited(t) => { root.opt-text(i, t); }
-                                            accepted => { root.ok(); }
-                                        }
-                                        if row.inherit-visible: CheckBox {
-                                            width: 90px;
-                                            text: "inherit";
-                                            checked: row.inherited;
-                                            enabled: row.enabled;
-                                            toggled => { root.opt-inherit(i, self.checked); }
-                                        }
-                                    }
-                                    if row.kind == 5: VerticalLayout {
-                                        spacing: 2px;
-                                        HorizontalLayout {
-                                            spacing: 8px;
-                                            Text { text: row.label; vertical-alignment: center; }
-                                            if row.inherit-visible: CheckBox {
-                                                width: 90px;
-                                                text: "inherit";
-                                                checked: row.inherited;
-                                                enabled: row.enabled;
-                                                toggled => { root.opt-inherit(i, self.checked); }
-                                            }
-                                        }
-                                        TextEdit {
-                                            height: 70px;
-                                            text: row.text;
-                                            enabled: row.enabled && !row.inherited;
-                                            edited(t) => { root.opt-text(i, t); }
-                                        }
-                                    }
-                                    if row.kind == 7: HorizontalLayout {
-                                        spacing: 8px;
-                                        Text {
-                                            text: row.label;
-                                            width: 230px;
-                                            wrap: word-wrap;
-                                            vertical-alignment: center;
-                                        }
-                                        ComboBox {
-                                            model: row.choices;
-                                            current-index: row.index;
-                                            enabled: row.enabled;
-                                            selected => { root.opt-index(i, self.current-index); }
-                                        }
-                                    }
-                                    if row.kind == 8: HorizontalLayout {
-                                        spacing: 16px;
-                                        alignment: start;
-                                        for c[j] in row.choices: Radio {
-                                            text: c;
-                                            selected: j == row.index;
-                                            enabled: row.enabled;
-                                            clicked => { root.opt-index(i, j); }
-                                        }
-                                    }
-                                    if row.kind == 9: HorizontalLayout {
-                                        alignment: start;
-                                        Button {
-                                            text: row.label;
-                                            enabled: row.enabled;
-                                            clicked => { root.opt-button(i); }
-                                        }
-                                    }
-                                    if row.kind == 11: HorizontalLayout {
-                                        spacing: 8px;
-                                        Text {
-                                            text: row.label;
-                                            width: 230px;
-                                            wrap: word-wrap;
-                                            vertical-alignment: center;
-                                        }
-                                        Rectangle {
-                                            width: 40px;
-                                            height: 22px;
-                                            border-width: 1px;
-                                            border-color: Palette.border;
-                                            background: row.swatch;
-                                        }
-                                        LineEdit {
-                                            width: 110px;
-                                            text: row.text;
-                                            enabled: row.enabled;
-                                            placeholder-text: "#RRGGBB";
-                                            edited(t) => { root.opt-text(i, t); }
-                                            accepted => { root.ok(); }
-                                        }
-                                    }
-                                    if row.kind == 10: HorizontalLayout {
-                                        spacing: 8px;
-                                        Text { text: row.label; width: 300px; vertical-alignment: center; }
-                                        Text { text: row.text; width: 80px; vertical-alignment: center; }
-                                        Button {
-                                            width: 90px;
-                                            text: "Clear";
-                                            enabled: row.enabled;
-                                            clicked => { root.opt-button(i); }
-                                        }
-                                    }
-                                }
-                                if root.show-advanced: VerticalLayout {
-                                    spacing: 2px;
-                                    for kv[i] in root.advanced: HorizontalLayout {
-                                        spacing: 8px;
-                                        Text { text: kv.key; width: 300px; vertical-alignment: center; overflow: elide; }
-                                        LineEdit {
-                                            text: kv.value;
-                                            enabled: kv.enabled;
-                                            edited(t) => { root.advanced-edited(i, t); }
+                                // Today's other Context Menu options, in a second card.
+                                if sec.kind == 3: Card {
+                                    VerticalLayout {
+                                        padding: 14px;
+                                        padding-top: 8px;
+                                        SectionRows {
+                                            rows: root.rows;
+                                            section: s;
+                                            opt-text(i, t) => { root.opt-text(i, t); }
+                                            opt-checked(i, c) => { root.opt-checked(i, c); }
+                                            opt-tri(i, v) => { root.opt-tri(i, v); }
+                                            opt-index(i, v) => { root.opt-index(i, v); }
+                                            opt-inherit(i, c) => { root.opt-inherit(i, c); }
+                                            opt-button(i) => { root.opt-button(i); }
                                             accepted => { root.ok(); }
                                         }
                                     }
@@ -554,7 +883,6 @@ export component SettingsDialog inherits KoopaWindow {
                 }
             }
             HorizontalBox {
-                padding: 0;
                 alignment: end;
                 Button { text: "OK"; primary: true; clicked => { root.ok(); } }
                 Button { text: "Cancel"; clicked => { root.cancel(); } }
