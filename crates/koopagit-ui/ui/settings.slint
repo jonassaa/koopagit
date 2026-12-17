@@ -39,6 +39,18 @@ export struct MenuRow {
     shift: bool,
 }
 
+// One search result. `label` and `help` mark the matched words.
+export struct ResultRow {
+    label: styled-text,
+    help: styled-text,
+    // "Category › Section".
+    location: string,
+    // The settings key, or empty.
+    key: string,
+    // False for what KoopaGit does not have: drawn faded, cannot be chosen.
+    available: bool,
+}
+
 export struct KvRow {
     key: string,
     value: string,
@@ -53,6 +65,7 @@ component TriCheck inherits Rectangle {
     in property <int> state;
     in property <bool> enabled: true;
     callback changed(int);
+    forward-focus: keys;
     // checked -> unchecked -> indeterminate -> checked
     function cycle() {
         root.changed(root.state == 1 ? 0 : root.state == 0 ? 2 : 1);
@@ -101,6 +114,7 @@ component Radio inherits Rectangle {
     in property <bool> selected;
     in property <bool> enabled: true;
     callback clicked();
+    forward-focus: keys;
     HorizontalLayout {
         spacing: 6px;
         Rectangle {
@@ -251,6 +265,8 @@ component OptView inherits VerticalLayout {
     // The first row of its section, or the first under a group heading: no
     // separator line above it.
     in property <bool> first;
+    // Changes to a value above 0 to move the focus to the row's control.
+    in property <int> focus-tick;
     callback text-edited(string);
     callback checked-changed(bool);
     callback tri-changed(int);
@@ -282,6 +298,8 @@ component OptView inherits VerticalLayout {
         spacing: 2px;
         CheckBox {
             text: root.opt.label;
+            property <int> ft: root.focus-tick;
+            changed ft => { if (self.ft > 0) { self.focus(); } }
             checked: root.opt.checked;
             enabled: root.opt.enabled;
             toggled => { root.checked-changed(self.checked); }
@@ -295,6 +313,8 @@ component OptView inherits VerticalLayout {
         spacing: 2px;
         TriCheck {
             height: 22px;
+            property <int> ft: root.focus-tick;
+            changed ft => { if (self.ft > 0) { self.focus(); } }
             text: root.opt.label;
             state: root.opt.tri;
             enabled: root.opt.enabled;
@@ -307,6 +327,8 @@ component OptView inherits VerticalLayout {
     }
     if (root.opt.kind == 4 || root.opt.kind == 6) && root.opt.label == "": LineEdit {
         text: root.opt.text;
+        property <int> ft: root.focus-tick;
+        changed ft => { if (self.ft > 0) { self.focus(); } }
         enabled: root.opt.enabled && !root.opt.inherited;
         edited(t) => { root.text-edited(t); }
         accepted => { root.accepted(); }
@@ -323,6 +345,8 @@ component OptView inherits VerticalLayout {
             alignment: center;
             LineEdit {
                 width: 220px;
+                property <int> ft: root.focus-tick;
+                changed ft => { if (self.ft > 0) { self.focus(); } }
                 text: root.opt.text;
                 enabled: root.opt.enabled && !root.opt.inherited;
                 input-type: root.opt.kind == 6 ? InputType.number : InputType.text;
@@ -357,6 +381,8 @@ component OptView inherits VerticalLayout {
         if root.opt.help != "": Help { text: root.opt.help; }
         TextEdit {
             height: 70px;
+            property <int> ft: root.focus-tick;
+            changed ft => { if (self.ft > 0) { self.focus(); } }
             text: root.opt.text;
             enabled: root.opt.enabled && !root.opt.inherited;
             edited(t) => { root.text-edited(t); }
@@ -374,6 +400,8 @@ component OptView inherits VerticalLayout {
             alignment: center;
             ComboBox {
                 width: 220px;
+                property <int> ft: root.focus-tick;
+                changed ft => { if (self.ft > 0) { self.focus(); } }
                 model: root.opt.choices;
                 current-index: root.opt.index;
                 enabled: root.opt.enabled;
@@ -391,6 +419,8 @@ component OptView inherits VerticalLayout {
             for c[j] in root.opt.choices: Radio {
                 height: 22px;
                 text: c;
+                property <int> ft: j == 0 ? root.focus-tick : 0;
+                changed ft => { if (self.ft > 0) { self.focus(); } }
                 selected: j == root.opt.index;
                 enabled: root.opt.enabled;
                 clicked => { root.index-changed(j); }
@@ -402,6 +432,8 @@ component OptView inherits VerticalLayout {
         alignment: start;
         Button {
             text: root.opt.label;
+            property <int> ft: root.focus-tick;
+            changed ft => { if (self.ft > 0) { self.focus(); } }
             enabled: root.opt.enabled;
             clicked => { root.button-clicked(); }
         }
@@ -430,6 +462,8 @@ component OptView inherits VerticalLayout {
             alignment: center;
             LineEdit {
                 width: 110px;
+                property <int> ft: root.focus-tick;
+                changed ft => { if (self.ft > 0) { self.focus(); } }
                 text: root.opt.text;
                 enabled: root.opt.enabled;
                 placeholder-text: "#RRGGBB";
@@ -456,6 +490,8 @@ component OptView inherits VerticalLayout {
             alignment: center;
             Button {
                 width: 90px;
+                property <int> ft: root.focus-tick;
+                changed ft => { if (self.ft > 0) { self.focus(); } }
                 text: "Clear";
                 enabled: root.opt.enabled;
                 clicked => { root.button-clicked(); }
@@ -468,6 +504,15 @@ component OptView inherits VerticalLayout {
 component SectionRows inherits VerticalLayout {
     in property <[OptRow]> rows;
     in property <int> section;
+    // The row a search result opened: it scrolls into view and takes the
+    // focus when `jump-tick` changes, and is drawn highlighted.
+    in property <int> jump-row: -1;
+    // The row that takes the focus without a scroll (a section result).
+    in property <int> focus-row: -1;
+    in property <int> jump-tick;
+    in property <int> highlight-row: -1;
+    // Asks the page to scroll so that absolute y `y` is near the top.
+    callback reveal(length);
     callback opt-text(int, string);
     callback opt-checked(int, bool);
     callback opt-tri(int, int);
@@ -477,8 +522,16 @@ component SectionRows inherits VerticalLayout {
     callback accepted();
 
     for row[i] in root.rows: VerticalLayout {
-        if row.section == root.section: OptView {
+        if row.section == root.section: Rectangle {
+            property <int> want: root.jump-row == i ? root.jump-tick : 0;
+            changed want => {
+                if (self.want > 0) { root.reveal(self.absolute-position.y); }
+            }
+            background: root.highlight-row == i ? Theme.highlight : transparent;
+            border-radius: Theme.row-radius;
+          OptView {
             opt: row;
+            focus-tick: root.jump-row == i || root.focus-row == i ? root.jump-tick : 0;
             first: i == 0 || root.rows[i - 1].section != root.section || root.rows[i - 1].kind == 0;
             text-edited(t) => { root.opt-text(i, t); }
             checked-changed(c) => { root.opt-checked(i, c); }
@@ -487,6 +540,7 @@ component SectionRows inherits VerticalLayout {
             inherit-changed(c) => { root.opt-inherit(i, c); }
             button-clicked => { root.opt-button(i); }
             accepted => { root.accepted(); }
+          }
         }
     }
 }
@@ -504,6 +558,25 @@ export component SettingsDialog inherits KoopaWindow {
     // into view when `jump-tick` changes.
     in-out property <int> jump-section: -1;
     in-out property <int> jump-tick;
+    // A search result opens a row (`jump-row`), a context menu table row
+    // (`jump-menu`) or an Advanced row (`jump-adv`): it scrolls into view and
+    // takes the focus when `jump-tick` changes. A section result focuses
+    // `focus-row`. The opened row is highlighted for 1.5 seconds.
+    in-out property <int> jump-row: -1;
+    in-out property <int> focus-row: -1;
+    in-out property <int> jump-menu: -1;
+    in-out property <int> jump-adv: -1;
+    in-out property <int> highlight-row: -1;
+    in-out property <int> highlight-menu: -1;
+    in-out property <int> highlight-adv: -1;
+
+    // Search: the field's text, the results and the selected one.
+    in-out property <string> search-text;
+    out property <bool> searching: root.search-text != "";
+    in property <[ResultRow]> results;
+    in-out property <int> result-index: -1;
+    // "<n> settings match “<text>”." above the results.
+    in property <string> result-summary;
 
     // The file manager's name, as the context menu section says it.
     in property <string> file-manager: "the file manager";
@@ -540,6 +613,11 @@ export component SettingsDialog inherits KoopaWindow {
     in-out property <bool> notice-checked;
 
     callback category-selected(int);
+    callback search-edited(string);
+    callback result-chosen(int);
+    // Down (1) or Up (-1) in the search field: select the next result that
+    // can be chosen.
+    callback result-moved(int);
     callback opt-text(int, string);
     callback opt-checked(int, bool);
     callback opt-tri(int, int);
@@ -565,12 +643,20 @@ export component SettingsDialog inherits KoopaWindow {
     min-width: 640px;
     min-height: 480px;
 
+    function clear-search() {
+        if (root.search-text != "") {
+            root.search-text = "";
+            root.search-edited("");
+        }
+    }
     function next-category() {
+        root.clear-search();
         if (root.categories.length > 0) {
             root.category-selected(Math.mod(root.category + 1, root.categories.length));
         }
     }
     function previous-category() {
+        root.clear-search();
         if (root.categories.length > 0) {
             root.category-selected(Math.mod(root.category - 1 + root.categories.length, root.categories.length));
         }
@@ -579,11 +665,46 @@ export component SettingsDialog inherits KoopaWindow {
     function scroll-to(y: length) {
         sv.content-y = max(min(0px, -y), min(0px, sv.visible-height - sv.content-height));
     }
+    // Scrolls so that absolute y `y` is near the top of the page.
+    function reveal(y: length) {
+        root.scroll-to(y - content.absolute-position.y - 16px);
+    }
+    function reset-jump() {
+        root.jump-section = -1;
+        root.jump-row = -1;
+        root.focus-row = -1;
+        root.jump-menu = -1;
+        root.jump-adv = -1;
+    }
     // Scrolls to section `s` of the current category.
     public function jump-to-section(s: int) {
+        root.reset-jump();
         root.current-section = s;
         root.jump-section = s;
         root.jump-tick += 1;
+    }
+    // Opens a search result in the current category: `kind` 1 section `i`
+    // (focus on row `focus`), 2 row `i`, 3 context menu row `i`, 4 Advanced row `i`.
+    public function open-result(kind: int, i: int, focus: int) {
+        root.reset-jump();
+        if (kind == 1) {
+            root.current-section = i;
+            root.jump-section = i;
+            root.focus-row = focus;
+        } else if (kind == 2) {
+            root.jump-row = i;
+            root.highlight-row = i;
+        } else if (kind == 3) {
+            root.jump-menu = i;
+            root.highlight-menu = i;
+        } else if (kind == 4) {
+            root.jump-adv = i;
+            root.highlight-adv = i;
+        }
+        root.jump-tick += 1;
+    }
+    public function focus-search() {
+        search-edit.focus();
     }
 
     changed category => {
@@ -623,6 +744,20 @@ export component SettingsDialog inherits KoopaWindow {
             keys: @keys(Control + PageUp);
             activated => { root.previous-category(); }
         }
+        // Ctrl+F (Cmd+F on macOS) goes to the search field.
+        KeyBinding {
+            keys: @keys(Control + F);
+            activated => { search-edit.focus(); }
+        }
+        Timer {
+            interval: 1.5s;
+            running: root.highlight-row >= 0 || root.highlight-menu >= 0 || root.highlight-adv >= 0;
+            triggered => {
+                root.highlight-row = -1;
+                root.highlight-menu = -1;
+                root.highlight-adv = -1;
+            }
+        }
         VerticalLayout {
             HorizontalLayout {
                 vertical-stretch: 1;
@@ -639,6 +774,61 @@ export component SettingsDialog inherits KoopaWindow {
                         padding: 10px;
                         padding-right: 11px;
                         spacing: 6px;
+                        // The search field. Down/Up move the selected result,
+                        // Enter opens it, Escape clears the text.
+                        FocusScope {
+                            focus-on-click: false;
+                            focus-on-tab-navigation: false;
+                            capture-key-pressed(e) => {
+                                if (!search-edit.has-focus) { return reject; }
+                                if (e.modifiers.control || e.modifiers.alt || e.modifiers.meta) { return reject; }
+                                if (e.text == Key.Escape && root.searching) {
+                                    root.clear-search();
+                                    return accept;
+                                }
+                                if (e.text == Key.Return) {
+                                    if (root.searching && root.result-index >= 0) {
+                                        root.result-chosen(root.result-index);
+                                    } else {
+                                        root.ok();
+                                    }
+                                    return accept;
+                                }
+                                if (e.text == Key.DownArrow && root.searching) { root.result-moved(1); return accept; }
+                                if (e.text == Key.UpArrow && root.searching) { root.result-moved(-1); return accept; }
+                                reject
+                            }
+                            Rectangle {
+                                height: search-edit.preferred-height;
+                                search-edit := LineEdit {
+                                    width: 100%;
+                                    placeholder-text: "Search settings";
+                                    text <=> root.search-text;
+                                    edited(t) => { root.search-edited(t); }
+                                }
+                                if root.searching: Rectangle {
+                                    x: parent.width - self.width - 4px;
+                                    width: 20px;
+                                    height: 20px;
+                                    y: (parent.height - self.height) / 2;
+                                    border-radius: 10px;
+                                    background: clear-touch.has-hover ? Theme.hover : transparent;
+                                    Text {
+                                        text: "×";
+                                        font-size: 15px;
+                                        color: Theme.muted;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                    clear-touch := TouchArea {
+                                        clicked => {
+                                            root.clear-search();
+                                            search-edit.focus();
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         // Up/Down/Home/End move between categories.
                         category-keys := FocusScope {
                             key-pressed(e) => {
@@ -672,6 +862,7 @@ export component SettingsDialog inherits KoopaWindow {
                                         TouchArea {
                                             clicked => {
                                                 category-keys.focus();
+                                                root.clear-search();
                                                 root.category-selected(c);
                                             }
                                         }
@@ -693,6 +884,7 @@ export component SettingsDialog inherits KoopaWindow {
                                             TouchArea {
                                                 clicked => {
                                                     category-keys.focus();
+                                                    root.clear-search();
                                                     root.jump-to-section(s);
                                                 }
                                             }
@@ -704,6 +896,8 @@ export component SettingsDialog inherits KoopaWindow {
                     }
                 }
                 // The category page.
+                Rectangle {
+                    horizontal-stretch: 1;
                 VerticalLayout {
                     padding: 16px;
                     padding-left: 20px;
@@ -809,38 +1003,48 @@ export component SettingsDialog inherits KoopaWindow {
                                                     Text { text: "Only with Shift"; width: 96px; font-size: 12px; font-weight: 600; color: Theme.muted; horizontal-alignment: center; }
                                                 }
                                                 for m[i] in root.menu-rows: VerticalLayout {
+                                                    property <int> want: root.jump-menu == i ? root.jump-tick : 0;
+                                                    changed want => {
+                                                        if (self.want > 0) { root.reveal(self.absolute-position.y); }
+                                                    }
                                                     Rectangle { height: 1px; background: Theme.border; }
-                                                    HorizontalLayout {
-                                                        height: 26px;
-                                                        Rectangle {
-                                                            horizontal-stretch: 1;
-                                                            Text {
-                                                                x: 0;
-                                                                width: parent.width;
-                                                                height: parent.height;
-                                                                text: m.label;
-                                                                vertical-alignment: center;
-                                                                overflow: elide;
-                                                            }
-                                                            TouchArea { }
-                                                            Tooltip { text: @markdown("\{m.help}"); }
-                                                        }
+                                                    Rectangle {
+                                                        background: root.highlight-menu == i ? Theme.highlight : transparent;
+                                                        border-radius: Theme.row-radius;
                                                         HorizontalLayout {
-                                                            width: 76px;
-                                                            alignment: center;
-                                                            CheckBox {
-                                                                checked: m.top;
-                                                                accessible-label: m.label + ": Top level";
-                                                                toggled => { root.menu-top-toggled(i, self.checked); }
+                                                            height: 26px;
+                                                            Rectangle {
+                                                                horizontal-stretch: 1;
+                                                                Text {
+                                                                    x: 0;
+                                                                    width: parent.width;
+                                                                    height: parent.height;
+                                                                    text: m.label;
+                                                                    vertical-alignment: center;
+                                                                    overflow: elide;
+                                                                }
+                                                                TouchArea { }
+                                                                Tooltip { text: @markdown("\{m.help}"); }
                                                             }
-                                                        }
-                                                        HorizontalLayout {
-                                                            width: 96px;
-                                                            alignment: center;
-                                                            CheckBox {
-                                                                checked: m.shift;
-                                                                accessible-label: m.label + ": Only with Shift";
-                                                                toggled => { root.menu-shift-toggled(i, self.checked); }
+                                                            HorizontalLayout {
+                                                                width: 76px;
+                                                                alignment: center;
+                                                                CheckBox {
+                                                                    checked: m.top;
+                                                                    property <int> ft: root.jump-menu == i ? root.jump-tick : 0;
+                                                                    changed ft => { if (self.ft > 0) { self.focus(); } }
+                                                                    accessible-label: m.label + ": Top level";
+                                                                    toggled => { root.menu-top-toggled(i, self.checked); }
+                                                                }
+                                                            }
+                                                            HorizontalLayout {
+                                                                width: 96px;
+                                                                alignment: center;
+                                                                CheckBox {
+                                                                    checked: m.shift;
+                                                                    accessible-label: m.label + ": Only with Shift";
+                                                                    toggled => { root.menu-shift-toggled(i, self.checked); }
+                                                                }
                                                             }
                                                         }
                                                     }
@@ -911,6 +1115,11 @@ export component SettingsDialog inherits KoopaWindow {
                                             SectionRows {
                                                 rows: root.rows;
                                                 section: s;
+                                                jump-row: root.jump-row;
+                                                focus-row: root.focus-row;
+                                                jump-tick: root.jump-tick;
+                                                highlight-row: root.highlight-row;
+                                                reveal(y) => { root.reveal(y); }
                                                 opt-text(i, t) => { root.opt-text(i, t); }
                                                 opt-checked(i, c) => { root.opt-checked(i, c); }
                                                 opt-tri(i, v) => { root.opt-tri(i, v); }
@@ -923,6 +1132,11 @@ export component SettingsDialog inherits KoopaWindow {
                                         if sec.kind != 2 && sec.kind != 3: SectionRows {
                                             rows: root.rows;
                                             section: s;
+                                            jump-row: root.jump-row;
+                                            focus-row: root.focus-row;
+                                            jump-tick: root.jump-tick;
+                                            highlight-row: root.highlight-row;
+                                            reveal(y) => { root.reveal(y); }
                                             opt-text(i, t) => { root.opt-text(i, t); }
                                             opt-checked(i, c) => { root.opt-checked(i, c); }
                                             opt-tri(i, v) => { root.opt-tri(i, v); }
@@ -934,26 +1148,36 @@ export component SettingsDialog inherits KoopaWindow {
                                         // The Advanced values, each with its explanation.
                                         if sec.kind == 4: VerticalLayout {
                                             for kv[i] in root.advanced: VerticalLayout {
+                                                property <int> want: root.jump-adv == i ? root.jump-tick : 0;
+                                                changed want => {
+                                                    if (self.want > 0) { root.reveal(self.absolute-position.y); }
+                                                }
                                                 padding-top: 8px;
                                                 padding-bottom: 8px;
                                                 spacing: 4px;
                                                 if i > 0: Rectangle { height: 1px; background: Theme.border; }
-                                                HorizontalLayout {
-                                                    spacing: 12px;
-                                                    VerticalLayout {
-                                                        spacing: 2px;
-                                                        alignment: center;
-                                                        Text { text: kv.key; overflow: elide; }
-                                                        if kv.help != "": Help { text: kv.help; }
-                                                    }
-                                                    VerticalLayout {
-                                                        alignment: center;
-                                                        LineEdit {
-                                                            width: 160px;
-                                                            text: kv.value;
-                                                            enabled: kv.enabled;
-                                                            edited(t) => { root.advanced-edited(i, t); }
-                                                            accepted => { root.ok(); }
+                                                Rectangle {
+                                                    background: root.highlight-adv == i ? Theme.highlight : transparent;
+                                                    border-radius: Theme.row-radius;
+                                                    HorizontalLayout {
+                                                        spacing: 12px;
+                                                        VerticalLayout {
+                                                            spacing: 2px;
+                                                            alignment: center;
+                                                            Text { text: kv.key; overflow: elide; }
+                                                            if kv.help != "": Help { text: kv.help; }
+                                                        }
+                                                        VerticalLayout {
+                                                            alignment: center;
+                                                            LineEdit {
+                                                                width: 160px;
+                                                                text: kv.value;
+                                                                property <int> ft: root.jump-adv == i ? root.jump-tick : 0;
+                                                                changed ft => { if (self.ft > 0) { self.focus(); } }
+                                                                enabled: kv.enabled;
+                                                                edited(t) => { root.advanced-edited(i, t); }
+                                                                accepted => { root.ok(); }
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -969,6 +1193,11 @@ export component SettingsDialog inherits KoopaWindow {
                                         SectionRows {
                                             rows: root.rows;
                                             section: s;
+                                            jump-row: root.jump-row;
+                                            focus-row: root.focus-row;
+                                            jump-tick: root.jump-tick;
+                                            highlight-row: root.highlight-row;
+                                            reveal(y) => { root.reveal(y); }
                                             opt-text(i, t) => { root.opt-text(i, t); }
                                             opt-checked(i, c) => { root.opt-checked(i, c); }
                                             opt-tri(i, v) => { root.opt-tri(i, v); }
@@ -976,6 +1205,109 @@ export component SettingsDialog inherits KoopaWindow {
                                             opt-inherit(i, c) => { root.opt-inherit(i, c); }
                                             opt-button(i) => { root.opt-button(i); }
                                             accepted => { root.ok(); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                    // The search results, over the category page, which keeps
+                    // its scroll position underneath.
+                    if root.searching: Rectangle {
+                        background: Theme.window-bg;
+                        VerticalLayout {
+                            padding: 16px;
+                            padding-left: 20px;
+                            padding-bottom: 8px;
+                            spacing: 8px;
+                            Text {
+                                text: root.result-summary;
+                                color: Theme.muted;
+                                wrap: word-wrap;
+                            }
+                            rsv := ScrollView {
+                                vertical-stretch: 1;
+                                rcontent := VerticalLayout {
+                                    padding-right: 12px;
+                                    spacing: 2px;
+                                    alignment: start;
+                                    for r[i] in root.results: Rectangle {
+                                        property <length> top: self.absolute-position.y - rcontent.absolute-position.y;
+                                        property <bool> selected: i == root.result-index;
+                                        // Keeps the selected result in view.
+                                        changed selected => {
+                                            if (self.selected) {
+                                                if (self.top < -rsv.content-y) {
+                                                    rsv.content-y = -self.top;
+                                                } else if (self.top + self.height > -rsv.content-y + rsv.visible-height) {
+                                                    rsv.content-y = rsv.visible-height - self.top - self.height;
+                                                }
+                                            }
+                                        }
+                                        border-radius: Theme.row-radius;
+                                        background: self.selected ? Theme.selection
+                                            : result-touch.has-hover && r.available ? Theme.hover : transparent;
+                                        opacity: r.available ? 1 : 0.6;
+                                        VerticalLayout {
+                                            padding: 8px;
+                                            padding-left: 10px;
+                                            padding-right: 10px;
+                                            spacing: 2px;
+                                            HorizontalLayout {
+                                                spacing: 8px;
+                                                StyledText {
+                                                    horizontal-stretch: 1;
+                                                    text: r.label;
+                                                    default-color: Palette.foreground;
+                                                }
+                                                if !r.available: Rectangle {
+                                                    border-width: 1px;
+                                                    border-color: Theme.border-strong;
+                                                    border-radius: 4px;
+                                                    HorizontalLayout {
+                                                        padding-left: 6px;
+                                                        padding-right: 6px;
+                                                        padding-top: 1px;
+                                                        padding-bottom: 1px;
+                                                        Text {
+                                                            text: "Not available in KoopaGit";
+                                                            font-size: 11px;
+                                                            color: Theme.muted;
+                                                            vertical-alignment: center;
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            StyledText {
+                                                text: r.help;
+                                                default-color: Theme.muted;
+                                                default-font-size: 12px;
+                                            }
+                                            HorizontalLayout {
+                                                alignment: start;
+                                                Text {
+                                                    text: r.location;
+                                                    font-size: 12px;
+                                                    color: Theme.muted;
+                                                }
+                                                if r.key != "": Text {
+                                                    text: " · ";
+                                                    font-size: 12px;
+                                                    color: Theme.muted;
+                                                }
+                                                if r.key != "": Text {
+                                                    text: r.key;
+                                                    font-size: 11px;
+                                                    font-family: "Menlo";
+                                                    color: Theme.muted;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                        }
+                                        result-touch := TouchArea {
+                                            enabled: r.available;
+                                            clicked => { root.result-chosen(i); }
                                         }
                                     }
                                 }

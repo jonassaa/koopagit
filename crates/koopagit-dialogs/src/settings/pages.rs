@@ -456,6 +456,41 @@ const DIALOGS: usize = 8;
 const SAVED: usize = 9;
 const ADVANCED_CATEGORY: usize = 10;
 
+/// A page TortoiseGit has and KoopaGit removed: search lists it as not
+/// available, at the place TortoiseGit shows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Removed {
+    pub label: &'static str,
+    /// Index into [`categories`].
+    pub category: usize,
+    /// The section title of its place; empty when the category is the place.
+    pub section: &'static str,
+    /// What it does in TortoiseGit, and why KoopaGit has no use for it.
+    pub help: &'static str,
+}
+
+/// The stub pages of `docs/divergences.md`, removed from the dialog (#204).
+pub const REMOVED_PAGES: &[Removed] = &[
+    Removed {
+        label: "Credential",
+        category: GIT,
+        section: "",
+        help: "In TortoiseGit, a page to choose git's credential helper. In KoopaGit, the First Start Wizard sets the helper.",
+    },
+    Removed {
+        label: "Issue Tracker Integration",
+        category: HOOKS,
+        section: "",
+        help: "In TortoiseGit, a page for issue tracker plugins, which are Windows COM providers. KoopaGit has no plugins. Use Issue tracker in a repository.",
+    },
+    Removed {
+        label: "Icon Set",
+        category: FILE_MANAGER,
+        section: "",
+        help: "In TortoiseGit, a page to choose the icon set of Explorer's overlays. KoopaGit draws one icon set on each platform.",
+    },
+];
+
 /// The name of the platform's file manager, as the context menu section says it.
 #[cfg(windows)]
 pub const FILE_MANAGER_NAME: &str = "Explorer";
@@ -2604,6 +2639,10 @@ mod tests {
                     }
                 }
             }
+        }
+        for r in REMOVED_PAGES {
+            let n = r.help.chars().count();
+            assert!(n > 0 && n <= 200, "{}: {n} characters", r.label);
         }
         for e in ADVANCED {
             let n = e.help.chars().count();

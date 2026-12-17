@@ -11,7 +11,10 @@ settings, without changing what is saved.
 
 - Highlighting matched words (point 27). Slint 1.18's `StyledText` draws bold, underline and
   colour, but no background behind part of a text. Matched words in a result's label and
-  explanation are drawn bold and underlined instead of on `Theme.pending`.
+  explanation are drawn underlined in the theme's accent colour instead of on `Theme.pending`.
+- Search keys (point 31). Slint has no loops, so Down and Up call `result-moved(int)`, and Rust
+  picks the next result that can be chosen. With one match the line reads "1 setting matches
+  “<text>”." instead of "1 settings match".
 - Row highlight (point 30, Design "OptRow gains highlight"). The highlight is a root property
   `highlight-row` that a Slint `Timer` clears after 1.5 s, not a field in every `OptRow`. Same
   effect, and the Rust side does not need to rewrite the model to clear it.

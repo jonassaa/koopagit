@@ -4,6 +4,7 @@ use crate::editor;
 #[cfg(windows)]
 mod credentials;
 pub mod pages;
+pub mod search;
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -25,7 +26,8 @@ use self::pages::{
     block_trust_value, colorref_to_hex, hex_to_colorref, join_prog, split_prog,
 };
 use crate::{
-    DialogResult, KvRow, MenuRow, OptRow, SectionRow, SettingsDialog, spawn_launcher, window_title,
+    DialogResult, KvRow, MenuRow, OptRow, ResultRow, SectionRow, SettingsDialog, spawn_launcher,
+    window_title,
 };
 
 /// Questions shown in the notice bar.
@@ -153,6 +155,66 @@ struct State {
     /// "Test" was clicked: open the Bugtraq Regex Tester with this value; its
     /// OK writes back into the page and level Test was clicked on.
     open_tester: Option<(TesterTarget, String)>,
+    /// Everything the search field can find, built once.
+    index: Vec<search::Entry>,
+    /// The results of the current search text.
+    hits: Vec<search::Hit>,
+}
+
+/// Where a chosen search result opens, as `open-result` takes it: `kind` 1
+/// section `index` with the focus on row `focus`, 2 row `index`, 3 context
+/// menu table row `index`, 4 Advanced row `index`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Jump {
+    kind: i32,
+    index: i32,
+    focus: i32,
+}
+
+/// `text` as markdown for `StyledText`, the `ranges` drawn underlined in
+/// `accent`, the whole text in bold when `bold`.
+fn styled(text: &str, ranges: &[std::ops::Range<usize>], bold: bool, accent: &str) -> String {
+    fn escape(out: &mut String, part: &str) {
+        for c in part.chars() {
+            match c {
+                '\n' | '\r' => out.push(' '),
+                c if c.is_ascii_punctuation() => {
+                    out.push('\\');
+                    out.push(c);
+                }
+                c => out.push(c),
+            }
+        }
+    }
+    let mut out = String::new();
+    if bold {
+        out.push_str("**");
+    }
+    let mut at = 0;
+    for r in ranges {
+        escape(&mut out, &text[at..r.start]);
+        out.push_str(&format!("<font color=\"{accent}\"><u>"));
+        escape(&mut out, &text[r.clone()]);
+        out.push_str("</u></font>");
+        at = r.end;
+    }
+    escape(&mut out, &text[at..]);
+    if bold {
+        out.push_str("**");
+    }
+    out
+}
+
+fn styled_text(text: &str, ranges: &[std::ops::Range<usize>], bold: bool) -> slint::StyledText {
+    // Theme.accent of the current style (theme.slint).
+    let accent = match crate::window::theme_style() {
+        1 => "#3a5ccc",
+        2 => "#7b93f5",
+        _ => "#0366d6",
+    };
+    let text = text.trim();
+    slint::StyledText::from_markdown(&styled(text, ranges, bold, accent))
+        .unwrap_or_else(|_| slint::StyledText::from_plain_text(text))
 }
 
 fn new_hook() -> Hook {
@@ -236,7 +298,10 @@ impl State {
             ssh_dirty: false,
             sender,
             open_tester: None,
+            index: Vec::new(),
+            hits: Vec::new(),
         };
+        st.index = search::index(&st.pages);
         st.hooks = hooks::parse(&st.settings.string(hooks::SETTINGS_KEY, ""));
         for i in 0..st.pages.len() {
             if let Some(honor) = st.pages[i].config_source {
@@ -270,10 +335,116 @@ impl State {
     }
 
     /// Shows the category of section `page`.
-    #[cfg(test)]
     fn show_page(&mut self, page: usize) {
         let c = self.pages[page.min(self.pages.len() - 1)].category;
         self.show_category(c);
+    }
+
+    /// Searches for `text` and gives the result rows.
+    fn search(&mut self, text: &str) -> Vec<ResultRow> {
+        self.hits = search::search(&self.index, text);
+        self.hits
+            .iter()
+            .map(|h| {
+                let e = &self.index[h.entry];
+                ResultRow {
+                    label: styled_text(&e.label, &h.label, true),
+                    help: styled_text(&e.help, &h.help, false),
+                    location: e.location.as_str().into(),
+                    key: e.key.as_str().into(),
+                    available: e.available,
+                }
+            })
+            .collect()
+    }
+
+    /// The line above the results.
+    fn result_summary(&self, text: &str) -> String {
+        let text = text.trim();
+        match self.hits.len() {
+            0 => format!("No settings match \u{201c}{text}\u{201d}."),
+            1 => format!("1 setting matches \u{201c}{text}\u{201d}."),
+            n => format!("{n} settings match \u{201c}{text}\u{201d}."),
+        }
+    }
+
+    fn choosable(&self, i: usize) -> bool {
+        self.hits
+            .get(i)
+            .is_some_and(|h| self.index[h.entry].available)
+    }
+
+    /// The first result that can be chosen, or -1.
+    fn first_result(&self) -> i32 {
+        (0..self.hits.len())
+            .find(|i| self.choosable(*i))
+            .map_or(-1, |i| i as i32)
+    }
+
+    /// The next result that can be chosen from `from`, down (`dir` 1) or up
+    /// (-1); `from` when there is none.
+    fn step_result(&self, from: i32, dir: i32) -> i32 {
+        let mut i = from;
+        loop {
+            i += dir.signum();
+            if i < 0 || i as usize >= self.hits.len() || dir == 0 {
+                return from;
+            }
+            if self.choosable(i as usize) {
+                return i;
+            }
+        }
+    }
+
+    /// Opens search result `i`: its category, and where the page goes.
+    fn choose(&mut self, i: usize) -> Option<Jump> {
+        if !self.choosable(i) {
+            return None;
+        }
+        let target = self.index[self.hits[i].entry].target;
+        self.hits.clear();
+        let jump = |kind, index: usize, focus: i32| Jump {
+            kind,
+            index: index as i32,
+            focus,
+        };
+        match target {
+            search::Target::Section(p) => {
+                self.show_page(p);
+                let s = self.sections(self.current).iter().position(|x| *x == p)?;
+                let focus = self
+                    .row_map()
+                    .iter()
+                    .position(|(sp, o)| {
+                        *sp == p
+                            && !matches!(self.pages[p].options[*o].kind, Kind::Group | Kind::Note)
+                    })
+                    .map_or(-1, |r| r as i32);
+                Some(jump(1, s, focus))
+            }
+            search::Target::Option(p, o) => {
+                self.show_page(p);
+                let row = self.row_map().iter().position(|x| *x == (p, o))?;
+                Some(jump(2, row, -1))
+            }
+            search::Target::MenuEntry(m) => {
+                let p = self
+                    .pages
+                    .iter()
+                    .position(|x| x.special == Special::ContextMenu)?;
+                self.show_page(p);
+                Some(jump(3, m, -1))
+            }
+            search::Target::Advanced(a) => {
+                let p = self
+                    .pages
+                    .iter()
+                    .position(|x| x.special == Special::Advanced)?;
+                self.show_page(p);
+                Some(jump(4, a, -1))
+            }
+            search::Target::None => None,
+        }
     }
 
     /// Makes category `c` current and fills each of its sections the first
@@ -1984,6 +2155,50 @@ pub fn run(repo: Option<&Repo>, settings: Settings, inv: &Invocation) -> DialogR
         }};
     }
 
+    // Search: each change of the text lists the results; choosing one opens
+    // its category, then scrolls to it once the new cards exist.
+    let results = Rc::new(VecModel::<ResultRow>::default());
+    dlg.set_results(ModelRc::from(results.clone()));
+    {
+        let (state, weak, results) = (state.clone(), dlg.as_weak(), results.clone());
+        dlg.on_search_edited(move |text| {
+            let Some(d) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            results.set_vec(st.search(text.as_str()));
+            d.set_result_summary(st.result_summary(text.as_str()).into());
+            d.set_result_index(st.first_result());
+        });
+    }
+    {
+        let (state, weak) = (state.clone(), dlg.as_weak());
+        dlg.on_result_moved(move |dir| {
+            let Some(d) = weak.upgrade() else { return };
+            d.set_result_index(state.borrow().step_result(d.get_result_index(), dir));
+        });
+    }
+    {
+        let (state, weak, refresh, results) = (
+            state.clone(),
+            dlg.as_weak(),
+            refresh.clone(),
+            results.clone(),
+        );
+        dlg.on_result_chosen(move |i| {
+            let Some(d) = weak.upgrade() else { return };
+            let jump = state.borrow_mut().choose(i.max(0) as usize);
+            let Some(jump) = jump else { return };
+            d.set_search_text("".into());
+            results.set_vec(Vec::new());
+            d.set_result_index(-1);
+            refresh(true);
+            let weak = d.as_weak();
+            slint::Timer::single_shot(std::time::Duration::from_millis(50), move || {
+                if let Some(d) = weak.upgrade() {
+                    d.invoke_open_result(jump.kind, jump.index, jump.focus);
+                }
+            });
+        });
+    }
     on!(
         on_category_selected,
         |st, i: i32| {
@@ -2404,6 +2619,90 @@ mod tests {
         let (top, sub) = st.menu_preview(false);
         assert!(!top.iter().any(|l| l == "Git Show log"));
         assert!(sub.iter().any(|l| l == "Show log") && sub.iter().any(|l| l == "Diff"));
+    }
+
+    #[test]
+    fn choosing_a_search_result_opens_its_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut st = state(&dir, true);
+        assert_eq!(st.pages[st.opened].id, "gitconfig");
+
+        // An option: its category opens, and the jump names its row.
+        let rows = st.search("gravatar url");
+        assert!(rows[0].available);
+        assert_eq!(rows[0].location.as_str(), "Log › Avatars");
+        assert_eq!(
+            st.result_summary("gravatar url "),
+            "1 setting matches \u{201c}gravatar url\u{201d}."
+        );
+        assert_eq!(st.first_result(), 0);
+        let jump = st.choose(0).unwrap();
+        assert_eq!(pages::categories()[st.current].label, "Log");
+        assert_eq!(jump.kind, 2);
+        assert_eq!(st.rows()[jump.index as usize].label, "Gravatar URL:");
+        assert!(st.hits.is_empty());
+
+        // A section: its index in the category and its first control.
+        st.search("describe");
+        let i = st
+            .hits
+            .iter()
+            .position(|h| {
+                st.index[h.entry].target == search::Target::Section(section(&st, "describe"))
+            })
+            .unwrap();
+        let jump = st.choose(i).unwrap();
+        assert_eq!(jump.kind, 1);
+        assert_eq!(st.section_rows()[jump.index as usize].title, "Describe");
+        let first = &st.rows()[jump.focus as usize];
+        assert_eq!(st.section_rows()[first.section as usize].title, "Describe");
+
+        // A context menu entry and an Advanced value.
+        st.search("stash apply");
+        let i = st
+            .hits
+            .iter()
+            .position(|h| matches!(st.index[h.entry].target, search::Target::MenuEntry(_)))
+            .unwrap();
+        let jump = st.choose(i).unwrap();
+        assert_eq!(jump.kind, 3);
+        assert_eq!(st.menu_rows()[jump.index as usize].label, "Stash Apply");
+        st.search("NumDiffWarning");
+        let jump = st.choose(0).unwrap();
+        assert_eq!(jump.kind, 4);
+        assert_eq!(st.advanced()[jump.index as usize].key, "NumDiffWarning");
+
+        // What KoopaGit does not have cannot be chosen, and the arrows skip it.
+        let rows = st.search("credential");
+        let cred = rows.iter().position(|r| !r.available).unwrap();
+        assert!(st.choose(cred).is_none());
+        let first = st.first_result();
+        assert!(first >= 0 && st.choosable(first as usize));
+        let next = st.step_result(cred as i32 - 1, 1);
+        assert_ne!(next, cred as i32);
+        assert!(st.search("zzzqqq").is_empty());
+        assert_eq!(st.first_result(), -1);
+        assert_eq!(
+            st.result_summary("zzzqqq"),
+            "No settings match \u{201c}zzzqqq\u{201d}."
+        );
+    }
+
+    #[test]
+    fn styled_results_escape_markdown_and_mark_matches() {
+        let s = styled("Log *a* [b]", std::slice::from_ref(&(0..3)), true, "#000");
+        assert_eq!(
+            s,
+            "**<font color=\"#000\"><u>Log</u></font> \\*a\\* \\[b\\]**"
+        );
+        assert!(slint::StyledText::from_markdown(&s).is_ok());
+        let s = styled(
+            "Gravatar URL:",
+            std::slice::from_ref(&(4..8)),
+            false,
+            "#000",
+        );
+        assert!(slint::StyledText::from_markdown(&s).is_ok());
     }
 
     #[test]

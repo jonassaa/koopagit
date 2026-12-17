@@ -888,3 +888,102 @@ fn commit_is_on_refs_menu_button() {
     press(dlg.window(), K::Return);
     assert_eq!(*picks.borrow(), [0, 2]);
 }
+
+fn result(label: &str, available: bool) -> ResultRow {
+    ResultRow {
+        label: slint::StyledText::from_plain_text(label),
+        help: slint::StyledText::from_plain_text("help"),
+        location: "Log › Avatars".into(),
+        key: "".into(),
+        available,
+    }
+}
+
+/// Ctrl+F (Cmd+F on macOS) puts the focus in the search field; typing there
+/// searches (#204).
+#[test]
+fn settings_ctrl_f_focuses_the_search_field() {
+    init();
+    let dlg = settings_dialog();
+    let text = Rc::new(RefCell::new(String::new()));
+    let t = text.clone();
+    dlg.on_search_edited(move |s| *t.borrow_mut() = s.to_string());
+    dlg.show().unwrap();
+    ctrl(dlg.window(), "f");
+    type_text(dlg.window(), "log");
+    assert_eq!(text.borrow().as_str(), "log");
+    assert_eq!(dlg.get_search_text().as_str(), "log");
+}
+
+/// Escape clears a field with text; on an empty field it is Cancel.
+#[test]
+fn settings_escape_clears_the_search_then_cancels() {
+    init();
+    let dlg = settings_dialog();
+    let (cancel, on_cancel) = counter();
+    dlg.on_cancel(on_cancel);
+    let text = Rc::new(RefCell::new(String::from("unset")));
+    let t = text.clone();
+    dlg.on_search_edited(move |s| *t.borrow_mut() = s.to_string());
+    dlg.show().unwrap();
+    ctrl(dlg.window(), "f");
+    type_text(dlg.window(), "x");
+    press(dlg.window(), K::Escape);
+    assert_eq!(text.borrow().as_str(), "");
+    assert_eq!(dlg.get_search_text().as_str(), "");
+    assert_eq!(cancel.get(), 0);
+    press(dlg.window(), K::Escape);
+    assert_eq!(cancel.get(), 1);
+}
+
+/// Enter in the field opens the selected result; Down and Up skip results
+/// that cannot be chosen; without a result Enter is OK.
+#[test]
+fn settings_enter_opens_the_selected_result() {
+    init();
+    let dlg = settings_dialog();
+    let (chosen, on_chosen) = last_int();
+    let (ok, on_ok) = counter();
+    let (moved, on_moved) = last_int();
+    dlg.on_result_chosen(on_chosen);
+    dlg.on_ok(on_ok);
+    dlg.on_result_moved(on_moved);
+    dlg.show().unwrap();
+    ctrl(dlg.window(), "f");
+    press(dlg.window(), K::Return);
+    assert_eq!(ok.get(), 1);
+    type_text(dlg.window(), "g");
+    dlg.set_results(ModelRc::new(VecModel::from(vec![
+        result("Enable Gravatar", true),
+        result("Gravatar URL:", true),
+    ])));
+    dlg.set_result_index(0);
+    press(dlg.window(), K::DownArrow);
+    assert_eq!(moved.get(), 1);
+    press(dlg.window(), K::UpArrow);
+    assert_eq!(moved.get(), -1);
+    press(dlg.window(), K::Return);
+    assert_eq!(chosen.get(), 0);
+    assert_eq!(ok.get(), 1);
+    // Nothing that can be chosen: Enter is OK.
+    dlg.set_result_index(-1);
+    press(dlg.window(), K::Return);
+    assert_eq!(ok.get(), 2);
+}
+
+/// Ctrl+Tab from the search field clears it and moves the category.
+#[test]
+fn settings_ctrl_tab_from_the_search_field_clears_it() {
+    init();
+    let dlg = settings_dialog();
+    let (cat, on_cat) = last_int();
+    dlg.on_category_selected(on_cat);
+    dlg.show().unwrap();
+    ctrl(dlg.window(), "f");
+    type_text(dlg.window(), "log");
+    assert!(dlg.get_searching());
+    ctrl(dlg.window(), K::Tab);
+    assert_eq!(cat.get(), 1);
+    assert_eq!(dlg.get_search_text().as_str(), "");
+    assert!(!dlg.get_searching());
+}
