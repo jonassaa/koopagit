@@ -157,6 +157,9 @@ export global DiffPane {
     in property <int> current-end: -1;
     // Show every line instead of folding unchanged runs.
     in-out property <bool> whole-file;
+    // How each new file starts: the whole file (`true`) or folded. Rust sets it
+    // from `TortoiseGitMerge\Collapsed`.
+    in property <bool> start-whole-file;
     in property <[RulerMark]> marks;
     in-out property <length> scroll-y;
     // The pane font (Settings > Diff Viewer, `TortoiseGitMerge\LogFontName`

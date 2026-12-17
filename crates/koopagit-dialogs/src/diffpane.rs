@@ -29,6 +29,16 @@ const FONT_SIZE: &str = r"TortoiseGitMerge\LogFontSize";
 /// TortoiseGitMerge's tab size, which the pane uses.
 pub const TAB_SIZE: &str = r"TortoiseGitMerge\TabSize";
 
+/// TortoiseGitMerge's View › Collapse choice (1, the default, folds unchanged
+/// lines), which decides how the pane starts each file.
+pub const COLLAPSED: &str = r"TortoiseGitMerge\Collapsed";
+
+/// Whether a new file starts whole (`true`) or folded: `0` under
+/// `COLLAPSED` means the whole file, anything else, or no value, folds.
+pub fn whole_file_setting(s: &Settings) -> bool {
+    !s.bool(COLLAPSED, true)
+}
+
 /// The largest tab size a setting may give; a mistyped value above it would
 /// make every tab a page wide.
 pub const MAX_TAB_SIZE: usize = 64;
@@ -72,7 +82,8 @@ pub fn font_setting(
     (name.to_owned(), size)
 }
 
-/// Gives `c`'s pane the font and the tab size from `s`.
+/// Gives `c`'s pane the font, the tab size and how a file starts (folded or
+/// whole) from `s`.
 pub fn apply_font<C>(c: &C, s: &Settings)
 where
     C: ComponentHandle,
@@ -83,6 +94,10 @@ where
     g.set_font_family(name.into());
     g.set_font_size(size);
     g.set_tab_size(tab_setting(s, TAB_SIZE) as i32);
+    let whole = whole_file_setting(s);
+    g.set_start_whole_file(whole);
+    // KoopaGitMerge builds its first rows before any file is `set`.
+    g.set_whole_file(whole);
 }
 
 /// The tab size `apply_font` gave `c`'s pane.
@@ -749,6 +764,7 @@ trait Access {
     fn set_h_offset(&self, x: f32);
     fn whole_file(&self) -> bool;
     fn set_whole_file(&self, on: bool);
+    fn start_whole_file(&self) -> bool;
     fn set_marks(&self, marks: Vec<RulerMark>);
     fn focus_side(&self) -> i32;
     fn caret_side(&self) -> i32;
@@ -852,6 +868,9 @@ where
     }
     fn set_whole_file(&self, on: bool) {
         self.pane(|g| g.set_whole_file(on));
+    }
+    fn start_whole_file(&self) -> bool {
+        self.get(false, |g| g.get_start_whole_file())
     }
     fn set_marks(&self, marks: Vec<RulerMark>) {
         self.pane(|g| g.set_marks(ModelRc::new(VecModel::from(marks))));
@@ -1020,12 +1039,14 @@ impl DiffPaneModel {
         *self.file.borrow_mut() = Some((pair.clone(), path.to_owned()));
     }
 
-    /// Shows `diff` folded and jumps to its first change.
+    /// Shows `diff` folded or whole, as the setting says, and jumps to its
+    /// first change.
     pub fn set(&self, diff: Arc<FileDiff>, left_title: &str, right_title: &str) {
         self.file.borrow_mut().take();
         self.window.set_titles(left_title, right_title);
         let first = diff.blocks.first().copied();
         self.expanded.borrow_mut().clear();
+        self.window.set_whole_file(self.window.start_whole_file());
         self.window.set_current(-1);
         let at = Caret::at(Pos {
             row: first.unwrap_or(0),
@@ -1544,6 +1565,16 @@ impl DiffPaneModel {
 mod tests {
     use super::*;
     use koopagit_core::highlight::TokenClass;
+
+    #[test]
+    fn only_a_zero_collapsed_shows_the_whole_file() {
+        let mut s = Settings::default();
+        assert!(!whole_file_setting(&s), "a missing key folds");
+        for (v, whole) in [("1", false), ("2", false), ("abc", false), ("0", true)] {
+            s.set(COLLAPSED, v);
+            assert_eq!(whole_file_setting(&s), whole, "{v:?}");
+        }
+    }
 
     #[test]
     fn tab_setting_falls_back_to_four() {

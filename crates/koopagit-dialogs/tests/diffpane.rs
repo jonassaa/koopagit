@@ -510,6 +510,67 @@ fn clicking_a_fold_bar_expands_it() {
 }
 
 #[test]
+fn a_new_file_starts_as_the_setting_says() {
+    use koopagit_dialogs::DiffPane;
+    use koopagit_dialogs::DiffViewer;
+    use koopagit_dialogs::diffpane::DiffPaneModel;
+    use slint::Model;
+    init();
+    let dlg = DiffViewer::new().unwrap();
+    let pane = DiffPaneModel::attach(&dlg);
+    dlg.show().unwrap();
+    let g = dlg.global::<DiffPane>();
+    let d = std::sync::Arc::new(one_change_in_41_lines());
+
+    // The setting says whole file: a new file shows every row.
+    g.set_start_whole_file(true);
+    pane.set(d.clone(), "l", "r");
+    assert!(g.get_whole_file());
+    assert_eq!(g.get_rows().row_count(), 41);
+    // The ≡ button folds the file on screen, and the next file starts whole.
+    pane.set_whole_file(false);
+    assert_eq!(g.get_rows().row_count(), 9);
+    pane.set(d.clone(), "l", "r");
+    assert!(g.get_whole_file());
+    assert_eq!(g.get_rows().row_count(), 41);
+
+    // The setting says folded: ≡ holds for the file on screen only.
+    g.set_start_whole_file(false);
+    pane.set(d.clone(), "l", "r");
+    assert_eq!(g.get_rows().row_count(), 9);
+    pane.set_whole_file(true);
+    assert_eq!(g.get_rows().row_count(), 41);
+    pane.set(d.clone(), "l", "r");
+    assert!(!g.get_whole_file());
+    assert_eq!(g.get_rows().row_count(), 9);
+
+    // The same file diffed again keeps the reader's choice.
+    pane.set_whole_file(true);
+    pane.replace(d.clone());
+    assert!(g.get_whole_file());
+    assert_eq!(g.get_rows().row_count(), 41);
+}
+
+#[test]
+fn apply_font_gives_the_pane_its_start_view() {
+    use koopagit_core::settings::Settings;
+    use koopagit_dialogs::DiffPane;
+    use koopagit_dialogs::DiffViewer;
+    use koopagit_dialogs::diffpane::apply_font;
+    init();
+    let dlg = DiffViewer::new().unwrap();
+    let g = dlg.global::<DiffPane>();
+    apply_font(&dlg, &Settings::default());
+    assert!(!g.get_start_whole_file());
+    assert!(!g.get_whole_file());
+    let mut s = Settings::default();
+    s.set(r"TortoiseGitMerge\Collapsed", "0");
+    apply_font(&dlg, &s);
+    assert!(g.get_start_whole_file());
+    assert!(g.get_whole_file());
+}
+
+#[test]
 fn ruler_thumb_and_marks_share_whole_file_fractions() {
     use koopagit_core::diffload::{Content, file_diff};
     use koopagit_dialogs::diffpane::DiffPaneModel;
