@@ -1178,6 +1178,14 @@ fn diff_viewer() -> Vec<Opt> {
         number("Tab size:", r"TortoiseGitMerge\TabSize", "4")
             .help("How many spaces a tab is wide in the built-in diff view, from 1 to 64."),
     ]);
+    // KoopaGit: TortoiseGitMerge's View > Collapse, shown on this page with
+    // KoopaGit's default (docs/divergences.md).
+    v.extend([
+        group("View"),
+        check("Collapse unchanged lines", r"TortoiseGitMerge\Collapsed", true).help(
+            "The built-in diff view opens each file with long runs of unchanged lines folded into bars. Clear it to see the whole file each time a file opens. The ≡ button switches the file on screen.",
+        ),
+    ]);
     v
 }
 
@@ -2605,6 +2613,10 @@ mod tests {
         ("UDiffTabSize", "Tab size:"),
     ];
 
+    /// Every `(key, label)` pair a page gained after #204.
+    const ADDED_SINCE: &[(&str, &str)] =
+        &[(r"TortoiseGitMerge\Collapsed", "Collapse unchanged lines")];
+
     #[test]
     fn nothing_is_lost() {
         let p = pages(&Env {
@@ -2621,10 +2633,10 @@ mod tests {
                 _ => None,
             })
             .collect();
-        for pair in SAVED_BEFORE {
+        for pair in SAVED_BEFORE.iter().chain(ADDED_SINCE) {
             assert!(saved.contains(pair), "{pair:?} is no longer saved");
         }
-        assert_eq!(saved.len(), SAVED_BEFORE.len());
+        assert_eq!(saved.len(), SAVED_BEFORE.len() + ADDED_SINCE.len());
     }
 
     #[test]
@@ -2693,6 +2705,23 @@ mod tests {
         assert_eq!(opts[at].label, "Tab size:");
         assert_eq!(opts[at].kind, Kind::Number);
         assert_eq!(opts[at - 1].label, "Font size:");
+    }
+
+    #[test]
+    fn diff_viewer_page_has_the_collapse_option() {
+        let opts = diff_viewer();
+        let at = opts
+            .iter()
+            .position(|o| o.label == "Collapse unchanged lines")
+            .expect("the Collapse option on the Diff viewer page");
+        assert_eq!(opts[at].kind, Kind::Check);
+        assert_eq!(
+            opts[at].store,
+            Store::Reg(r"TortoiseGitMerge\Collapsed", "1")
+        );
+        assert_eq!(opts[at - 1].label, "View");
+        assert_eq!(opts[at - 1].kind, Kind::Group);
+        assert_eq!(opts[at - 2].label, "Tab size:");
     }
 
     #[test]

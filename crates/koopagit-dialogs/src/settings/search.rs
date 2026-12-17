@@ -265,6 +265,19 @@ mod tests {
     }
 
     #[test]
+    fn the_collapse_option_is_found_by_its_help_and_its_key() {
+        let idx = index(&pages(&env(true, false)));
+        for text in ["whole file", "Collapsed"] {
+            let hits = found(&idx, text);
+            let e = hits
+                .iter()
+                .find(|e| e.label == "Collapse unchanged lines")
+                .unwrap_or_else(|| panic!("{text:?} does not find the option"));
+            assert!(e.location.ends_with("Diff viewer"), "{}", e.location);
+        }
+    }
+
+    #[test]
     fn label_matches_come_first_then_dialog_order() {
         let idx = index(&pages(&env(true, false)));
         let hits = search(&idx, "colour");
