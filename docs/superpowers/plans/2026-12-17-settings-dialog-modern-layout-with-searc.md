@@ -21,6 +21,10 @@ settings, without changing what is saved.
 - Side list width (point 38). Today the Hook list is 200 px and the Remote list 160 px. The spec
   says 160 px for both; the build uses 160 px for both.
 - The tree's `TreeRow` and `CheckRow` structs go away; `KvRow` stays and gains `help`.
+- Preview sample (points 33–34, Tests "ticking Top level for Pull"). Pull, Fetch and Push need
+  a folder in `TABLE`, so the spec's sample (one changed file, `INGIT | ONLYONE`) never shows
+  them, though the chosen sketch draws them in the submenu. The build keeps the spec's sample, and
+  the preview test uses "Show log" (top level) and "Diff" (only with Shift) instead of Pull.
 
 ## Global constraints
 

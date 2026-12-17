@@ -155,6 +155,96 @@ component Card inherits Rectangle {
     border-radius: Theme.panel-radius;
 }
 
+// One row of the context menu preview: a label, or a separator when empty.
+component PreviewItem inherits VerticalLayout {
+    in property <string> text;
+    in property <bool> greyed;
+    in property <bool> submenu;
+    if root.text == "": Rectangle {
+        height: 7px;
+        Rectangle {
+            x: 6px;
+            width: parent.width - 12px;
+            height: 1px;
+            background: Theme.border;
+        }
+    }
+    if root.text != "": Rectangle {
+        height: 21px;
+        background: root.submenu ? Theme.selection : transparent;
+        HorizontalLayout {
+            padding-left: 10px;
+            padding-right: 10px;
+            Text {
+                text: root.text;
+                font-size: 12px;
+                color: root.greyed ? Theme.muted : Palette.foreground;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+            if root.submenu: Text {
+                text: "▸";
+                font-size: 18px;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+// A menu panel of the preview.
+component PreviewMenu inherits Rectangle {
+    background: Theme.popup-bg;
+    border-width: 1px;
+    border-color: Theme.border-strong;
+    border-radius: Theme.control-radius;
+}
+
+// The preview of the right-click menu for a changed file, built from the
+// unsaved choices of the context menu table.
+component MenuPreview inherits VerticalLayout {
+    in property <[string]> top;
+    in property <[string]> sub;
+    in-out property <bool> shift;
+    callback shift-toggled(bool);
+    width: 240px;
+    spacing: 6px;
+    alignment: start;
+    Text {
+        text: "Preview";
+        font-weight: 600;
+    }
+    Help {
+        text: "The menu for a changed file in a repository on branch main, with the choices on the left, saved or not.";
+    }
+    PreviewMenu {
+        VerticalLayout {
+            padding-top: 4px;
+            padding-bottom: 4px;
+            PreviewItem { text: "Open"; greyed: true; }
+            PreviewItem { text: "Copy"; greyed: true; }
+            PreviewItem { text: ""; }
+            for t in root.top: PreviewItem { text: t; }
+            if root.sub.length > 0: PreviewItem { text: "KoopaGit"; submenu: true; }
+        }
+    }
+    if root.sub.length > 0: HorizontalLayout {
+        padding-left: 40px;
+        PreviewMenu {
+            VerticalLayout {
+                padding-top: 4px;
+                padding-bottom: 4px;
+                for t in root.sub: PreviewItem { text: t; }
+            }
+        }
+    }
+    CheckBox {
+        text: "Show the menu as with Shift held";
+        checked <=> root.shift;
+        toggled => { root.shift-toggled(self.checked); }
+    }
+}
+
 // One setting: its control, its label and its explanation under the label.
 component OptView inherits VerticalLayout {
     in property <OptRow> opt;
@@ -419,6 +509,11 @@ export component SettingsDialog inherits KoopaWindow {
     in property <string> file-manager: "the file manager";
     in property <string> context-menu-legend;
     in-out property <[MenuRow]> menu-rows;
+    // The context menu preview: top-level and submenu labels ("" a separator),
+    // and the Shift box, which is not saved.
+    in property <[string]> preview-top;
+    in property <[string]> preview-sub;
+    in-out property <bool> preview-shift;
 
     in property <bool> show-config-source;
     in property <[string]> scope-labels;
@@ -454,6 +549,7 @@ export component SettingsDialog inherits KoopaWindow {
     callback menu-top-toggled(int, bool);
     callback menu-shift-toggled(int, bool);
     callback menu-restore-default();
+    callback menu-preview-shift(bool);
     callback scope-changed(int);
     callback save-to-changed(int);
     callback remote-selected(int);
@@ -749,12 +845,18 @@ export component SettingsDialog inherits KoopaWindow {
                                                         }
                                                     }
                                                 }
+                                                HorizontalLayout {
+                                                    padding-top: 6px;
+                                                    alignment: start;
+                                                    Button { text: "Restore Default"; clicked => { root.menu-restore-default(); } }
+                                                }
                                             }
-                                        }
-                                        if sec.kind == 3: HorizontalLayout {
-                                            padding-top: 6px;
-                                            alignment: start;
-                                            Button { text: "Restore Default"; clicked => { root.menu-restore-default(); } }
+                                            MenuPreview {
+                                                top: root.preview-top;
+                                                sub: root.preview-sub;
+                                                shift <=> root.preview-shift;
+                                                shift-toggled(on) => { root.menu-preview-shift(on); }
+                                            }
                                         }
                                         // The Remote or Hook list at the left of the fields.
                                         if sec.kind == 2: HorizontalLayout {

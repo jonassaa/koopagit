@@ -493,6 +493,36 @@ impl State {
         self.set_menu_mask(true, bits::DEFAULT_EXT);
     }
 
+    /// The preview of the right-click menu for a changed file, `README.md`, in
+    /// a repository on branch `main`, built from the unsaved masks; with Shift
+    /// held when `shift`. Gives the top-level labels and the submenu labels,
+    /// without `&`; a separator is an empty string.
+    fn menu_preview(&self, shift: bool) -> (Vec<String>, Vec<String>) {
+        use koopagit_shell::flags::{EXTENDED, INGIT, ONLYONE};
+        use koopagit_shell::menu::{MenuSettings, Node, Selection, build, strip_accelerators};
+        let sel = Selection {
+            flags: INGIT | ONLYONE | if shift { EXTENDED } else { 0 },
+            items: vec![PathBuf::from("/repo/README.md")],
+            branch: Some("main".into()),
+            ..Default::default()
+        };
+        let mut ms = MenuSettings::from_settings(&self.settings);
+        ms.diff_later = None;
+        let menu = build(&sel, &ms);
+        let labels = |nodes: &[Node]| -> Vec<String> {
+            nodes
+                .iter()
+                .map(|n| match n {
+                    Node::Item { label, .. } | Node::Submenu { label, .. } => {
+                        strip_accelerators(label)
+                    }
+                    Node::Separator => String::new(),
+                })
+                .collect()
+        };
+        (labels(&menu.top), labels(&menu.submenu))
+    }
+
     fn prog_is_external(&self, key: &'static str) -> bool {
         self.prog_external
             .get(key)
@@ -1756,6 +1786,10 @@ pub fn run(repo: Option<&Repo>, settings: Settings, inv: &Invocation) -> DialogR
     dlg.set_rows(ModelRc::from(rows.clone()));
     dlg.set_sections(ModelRc::from(sections.clone()));
     dlg.set_menu_rows(ModelRc::from(menu_rows.clone()));
+    let preview_top = Rc::new(VecModel::<SharedString>::default());
+    let preview_sub = Rc::new(VecModel::<SharedString>::default());
+    dlg.set_preview_top(ModelRc::from(preview_top.clone()));
+    dlg.set_preview_sub(ModelRc::from(preview_sub.clone()));
     dlg.set_advanced(ModelRc::from(advanced.clone()));
     dlg.set_remotes(ModelRc::from(remotes.clone()));
 
@@ -1770,6 +1804,7 @@ pub fn run(repo: Option<&Repo>, settings: Settings, inv: &Invocation) -> DialogR
             advanced.clone(),
             remotes.clone(),
         );
+        let (preview_top, preview_sub) = (preview_top.clone(), preview_sub.clone());
         Rc::new(move |full: bool| {
             let Some(d) = weak.upgrade() else { return };
             let st = state.borrow();
@@ -1785,6 +1820,12 @@ pub fn run(repo: Option<&Repo>, settings: Settings, inv: &Invocation) -> DialogR
             }
             if st.special_section(Special::ContextMenu).is_some() {
                 sync_model(&menu_rows, st.menu_rows());
+                let (top, sub) = st.menu_preview(d.get_preview_shift());
+                let strings = |v: Vec<String>| -> Vec<SharedString> {
+                    v.into_iter().map(Into::into).collect()
+                };
+                sync_model(&preview_top, strings(top));
+                sync_model(&preview_sub, strings(sub));
             }
             if st.special_section(Special::Advanced).is_some() {
                 sync_model(&advanced, st.advanced());
@@ -2059,6 +2100,8 @@ pub fn run(repo: Option<&Repo>, settings: Settings, inv: &Invocation) -> DialogR
         },
         false
     );
+    // The Shift box of the preview is not saved: the refresh reads it.
+    on!(on_menu_preview_shift, |_st, _shift: bool| { Ok(()) }, false);
     on!(
         on_menu_restore_default,
         |st| {
@@ -2319,6 +2362,48 @@ mod tests {
                 .iter()
                 .any(|r| r.label == "Hide Menus for unversioned paths")
         );
+    }
+
+    #[test]
+    fn context_menu_preview_follows_the_unsaved_masks() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut st = state(&dir, false);
+        goto(&mut st, "look");
+        let row = |st: &State, label: &str| {
+            st.menu_rows()
+                .iter()
+                .position(|r| r.label == label)
+                .unwrap_or_else(|| panic!("{label}"))
+        };
+        let (top, sub) = st.menu_preview(false);
+        // Commit is top level by default; Show log is in the submenu.
+        assert!(top.iter().any(|l| l.starts_with("Git Commit")), "{top:?}");
+        assert!(sub.iter().any(|l| l == "Show log"), "{sub:?}");
+        assert!(top.iter().chain(&sub).all(|l| !l.contains('&')));
+        // Separators are empty strings, never first or last in the submenu.
+        assert!(sub.iter().any(String::is_empty));
+        assert!(!sub.first().unwrap().is_empty() && !sub.last().unwrap().is_empty());
+
+        // Pull needs a folder, so the sample file never shows it.
+        assert!(!top.iter().chain(&sub).any(|l| l.ends_with("Pull...")));
+
+        let log = row(&st, "Show log");
+        st.menu_toggle(log, false, true);
+        let (top, sub) = st.menu_preview(false);
+        assert!(top.iter().any(|l| l == "Git Show log"), "{top:?}");
+        assert!(!sub.iter().any(|l| l == "Show log"));
+
+        let diff = row(&st, "Diff");
+        st.menu_toggle(diff, true, true);
+        let (top, sub) = st.menu_preview(false);
+        assert!(!top.iter().chain(&sub).any(|l| l.ends_with("Diff")));
+        let (top, sub) = st.menu_preview(true);
+        assert!(sub.iter().any(|l| l == "Diff"), "{top:?} {sub:?}");
+
+        st.menu_restore();
+        let (top, sub) = st.menu_preview(false);
+        assert!(!top.iter().any(|l| l == "Git Show log"));
+        assert!(sub.iter().any(|l| l == "Show log") && sub.iter().any(|l| l == "Diff"));
     }
 
     #[test]
