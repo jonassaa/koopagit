@@ -2739,9 +2739,11 @@ mod tests {
                 "LogIncludeWorkingTreeChanges",
                 "NamedRemoteFetchAll",
                 "NumDiffWarning",
+                "ShellMenuAccelerators",
                 "ShortHashLengthForHyperLinkInLogMessage"
             ]
         );
+        assert!(rows.iter().all(|r| !r.help.is_empty()));
         let at = |name: &str| names.iter().position(|n| *n == name).unwrap();
         let row = |st: &State, name: &str| st.advanced()[at(name)].clone();
         // Never stored: the default shows.

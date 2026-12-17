@@ -1674,13 +1674,19 @@ pub struct AdvEntry {
     pub help: &'static str,
 }
 
-const fn adv(name: &'static str, kind: AdvType, default: u32, read: bool) -> AdvEntry {
+const fn adv(
+    name: &'static str,
+    kind: AdvType,
+    default: u32,
+    read: bool,
+    help: &'static str,
+) -> AdvEntry {
     AdvEntry {
         name,
         kind,
         default,
         read,
-        help: "",
+        help,
     }
 }
 
@@ -1718,78 +1724,370 @@ impl AdvEntry {
 /// defaults (`SettingsAdvanced.cpp`). `ShortHashLengthForHyperLinkInLogMessage`
 /// defaults to git's short hash length upstream; KoopaGit's reader uses 7.
 pub const ADVANCED: &[AdvEntry] = &[
-    adv("AutoCompleteMinChars", AdvType::Dword, 3, false),
-    adv("AutocompleteParseMaxSize", AdvType::Dword, 300000, false),
-    adv("AutocompleteParseUnversioned", AdvType::Bool, 0, false),
-    adv("AutocompleteRemovesExtensions", AdvType::Bool, 0, false),
-    adv("BlockStatus", AdvType::Bool, 0, false),
-    adv("CacheTrayIcon", AdvType::Bool, 0, false),
-    adv("CacheSave", AdvType::Bool, 1, false),
-    adv("ConflictDontGuessBranchNames", AdvType::Bool, 0, false),
-    adv("CygwinHack", AdvType::Bool, 0, false),
-    adv("Debug", AdvType::Bool, 0, false),
-    adv("DebugOutputString", AdvType::Bool, 0, false),
-    adv("DialogTitles", AdvType::Dword, 0, false),
-    adv("DiffSimilarityIndexThreshold", AdvType::Dword, 50, false),
-    adv("DownloadAnimation", AdvType::Bool, 1, false),
-    adv("FetchVerbose", AdvType::Bool, 1, true),
-    adv("FullRowSelect", AdvType::Bool, 1, false),
-    adv("GroupTaskbarIconsPerRepo", AdvType::Dword, 3, false),
-    adv("GroupTaskbarIconsPerRepoOverlay", AdvType::Bool, 1, false),
-    adv("LogFontForFileListCtrl", AdvType::Bool, 0, false),
-    adv("LogFontForLogCtrl", AdvType::Bool, 0, false),
-    adv("LogTooManyItemsThreshold", AdvType::Dword, 1000, false),
-    adv("LogIncludeBoundaryCommits", AdvType::Bool, 0, false),
-    adv("LogIncludeWorkingTreeChanges", AdvType::Bool, 1, true),
+    adv(
+        "AutoCompleteMinChars",
+        AdvType::Dword,
+        3,
+        false,
+        "In TortoiseGit, how many letters you type before the commit message editor suggests a word. KoopaGit's editor has no auto-completion.",
+    ),
+    adv(
+        "AutocompleteParseMaxSize",
+        AdvType::Dword,
+        300000,
+        false,
+        "In TortoiseGit, the largest file, in bytes, read for auto-completion words. KoopaGit's editor has no auto-completion.",
+    ),
+    adv(
+        "AutocompleteParseUnversioned",
+        AdvType::Bool,
+        0,
+        false,
+        "In TortoiseGit, also reads unversioned files for auto-completion words. KoopaGit's editor has no auto-completion.",
+    ),
+    adv(
+        "AutocompleteRemovesExtensions",
+        AdvType::Bool,
+        0,
+        false,
+        "In TortoiseGit, offers file names without their extension as auto-completion words. KoopaGit's editor has no auto-completion.",
+    ),
+    adv(
+        "BlockStatus",
+        AdvType::Bool,
+        0,
+        false,
+        "In TortoiseGit, Explorer waits for the status cache before it draws overlays. KoopaGit has no status cache process.",
+    ),
+    adv(
+        "CacheTrayIcon",
+        AdvType::Bool,
+        0,
+        false,
+        "In TortoiseGit, shows a tray icon for the status cache process. KoopaGit has no status cache process.",
+    ),
+    adv(
+        "CacheSave",
+        AdvType::Bool,
+        1,
+        false,
+        "In TortoiseGit, the status cache saves itself to disk when it stops. KoopaGit has no status cache process.",
+    ),
+    adv(
+        "ConflictDontGuessBranchNames",
+        AdvType::Bool,
+        0,
+        false,
+        "In TortoiseGit, stops guessing branch names for the sides of a conflict. KoopaGit has not built this choice.",
+    ),
+    adv(
+        "CygwinHack",
+        AdvType::Bool,
+        0,
+        false,
+        "In TortoiseGit, works around the paths of Cygwin's git. KoopaGit has no Cygwin workaround.",
+    ),
+    adv(
+        "Debug",
+        AdvType::Bool,
+        0,
+        false,
+        "In TortoiseGit, shows the command line of each dialog it starts, for debugging. KoopaGit has not built this.",
+    ),
+    adv(
+        "DebugOutputString",
+        AdvType::Bool,
+        0,
+        false,
+        "In TortoiseGit, writes debug messages for a debugger. KoopaGit does not use this value.",
+    ),
+    adv(
+        "DialogTitles",
+        AdvType::Dword,
+        0,
+        false,
+        "In TortoiseGit, chooses whether window titles start with the path or the action. KoopaGit uses one title order.",
+    ),
+    adv(
+        "DiffSimilarityIndexThreshold",
+        AdvType::Dword,
+        50,
+        false,
+        "In TortoiseGit, how similar two files must be, in percent, to count as a rename. KoopaGit leaves this to git's default.",
+    ),
+    adv(
+        "DownloadAnimation",
+        AdvType::Bool,
+        1,
+        false,
+        "In TortoiseGit, shows an animation in the progress dialog during a download. KoopaGit's progress dialog has no animation.",
+    ),
+    adv(
+        "FetchVerbose",
+        AdvType::Bool,
+        1,
+        true,
+        "Passes --verbose to git fetch, so the progress dialog lists every ref git checked. On by default.",
+    ),
+    adv(
+        "FullRowSelect",
+        AdvType::Bool,
+        1,
+        false,
+        "In TortoiseGit, selects whole rows in file lists. KoopaGit's lists always select whole rows.",
+    ),
+    adv(
+        "GroupTaskbarIconsPerRepo",
+        AdvType::Dword,
+        3,
+        false,
+        "In TortoiseGit, how the Windows taskbar groups its windows by repository. Slint has no API for taskbar grouping.",
+    ),
+    adv(
+        "GroupTaskbarIconsPerRepoOverlay",
+        AdvType::Bool,
+        1,
+        false,
+        "In TortoiseGit, draws a coloured mark per repository on taskbar buttons. Slint has no API for a taskbar overlay.",
+    ),
+    adv(
+        "LogFontForFileListCtrl",
+        AdvType::Bool,
+        0,
+        false,
+        "In TortoiseGit, uses the log message font in file lists. KoopaGit uses the theme's font.",
+    ),
+    adv(
+        "LogFontForLogCtrl",
+        AdvType::Bool,
+        0,
+        false,
+        "In TortoiseGit, uses the log message font in the commit list. KoopaGit uses the theme's font.",
+    ),
+    adv(
+        "LogTooManyItemsThreshold",
+        AdvType::Dword,
+        1000,
+        false,
+        "In TortoiseGit, above this number of changed files the Log does not list them at once. KoopaGit has not built this limit.",
+    ),
+    adv(
+        "LogIncludeBoundaryCommits",
+        AdvType::Bool,
+        0,
+        false,
+        "In TortoiseGit, shows the boundary commits of a range in the Log. KoopaGit has not built this.",
+    ),
+    adv(
+        "LogIncludeWorkingTreeChanges",
+        AdvType::Bool,
+        1,
+        true,
+        "Shows a line for the uncommitted changes of the working tree at the top of the Log. On by default.",
+    ),
     adv(
         "LogShowSuperProjectSubmodulePointer",
         AdvType::Bool,
         1,
         false,
+        "In TortoiseGit, marks the commit the super-project points to in a submodule's Log. KoopaGit has not built this.",
     ),
-    adv("MaxRefHistoryItems", AdvType::Dword, 5, false),
-    adv("ModifyExplorerTitle", AdvType::Bool, 1, false),
-    adv("Msys2Hack", AdvType::Bool, 0, false),
-    adv("NamedRemoteFetchAll", AdvType::Bool, 1, true),
-    adv("NoSortLocalBranchesFirst", AdvType::Bool, 0, false),
-    adv("NumDiffWarning", AdvType::Dword, 10, true),
-    adv("OverlaysCaseSensitive", AdvType::Bool, 1, false),
-    adv("ProgressDlgLinesLimit", AdvType::Dword, 50000, false),
+    adv(
+        "MaxRefHistoryItems",
+        AdvType::Dword,
+        5,
+        false,
+        "In TortoiseGit, how many recent refs the ref pickers remember. KoopaGit has not built this history.",
+    ),
+    adv(
+        "ModifyExplorerTitle",
+        AdvType::Bool,
+        1,
+        false,
+        "In TortoiseGit, adds the branch to Explorer's window title. KoopaGit does not change the file manager's title.",
+    ),
+    adv(
+        "Msys2Hack",
+        AdvType::Bool,
+        0,
+        false,
+        "In TortoiseGit, works around the paths of MSYS2's git. KoopaGit has no MSYS2 workaround.",
+    ),
+    adv(
+        "NamedRemoteFetchAll",
+        AdvType::Bool,
+        1,
+        true,
+        "When you fetch from one named remote, fetches all its branches, and the remote branch field is off. On by default.",
+    ),
+    adv(
+        "NoSortLocalBranchesFirst",
+        AdvType::Bool,
+        0,
+        false,
+        "In TortoiseGit, lists branches in plain order instead of local branches first. KoopaGit has not built this choice.",
+    ),
+    adv(
+        "NumDiffWarning",
+        AdvType::Dword,
+        10,
+        true,
+        "When you open more diffs at once than this number (at least 3), KoopaGit asks first. Default 10.",
+    ),
+    adv(
+        "OverlaysCaseSensitive",
+        AdvType::Bool,
+        1,
+        false,
+        "In TortoiseGit, compares paths with regard to case for the overlays. KoopaGit's overlays follow the file system.",
+    ),
+    adv(
+        "ProgressDlgLinesLimit",
+        AdvType::Dword,
+        50000,
+        false,
+        "In TortoiseGit, the most lines the progress dialog keeps. KoopaGit has not built this limit.",
+    ),
     adv(
         "ReaddUnselectedAddedFilesAfterCommit",
         AdvType::Bool,
         1,
         false,
+        "In TortoiseGit, adds new files you left out of a commit back to the index after it. KoopaGit has not built this.",
     ),
     adv(
         "RefreshFileListAfterResolvingConflict",
         AdvType::Bool,
         1,
         false,
+        "In TortoiseGit, reloads the file list after you resolve a conflict. KoopaGit has not built this choice.",
     ),
-    adv("RememberFileListPosition", AdvType::Bool, 1, false),
-    adv("SanitizeCommitMsg", AdvType::Bool, 1, false),
-    adv("ScintillaDirect2D", AdvType::Bool, 0, false),
-    adv("ShellMenuAccelerators", AdvType::Bool, 1, false),
+    adv(
+        "RememberFileListPosition",
+        AdvType::Bool,
+        1,
+        false,
+        "In TortoiseGit, keeps the scroll position of a file list when it reloads. KoopaGit has not built this choice.",
+    ),
+    adv(
+        "SanitizeCommitMsg",
+        AdvType::Bool,
+        1,
+        false,
+        "In TortoiseGit, removes trailing spaces and empty lines from commit messages. KoopaGit has not built this choice.",
+    ),
+    adv(
+        "ScintillaDirect2D",
+        AdvType::Bool,
+        0,
+        false,
+        "In TortoiseGit, draws its text editors with Direct2D. KoopaGit has no Scintilla editors.",
+    ),
+    adv(
+        "ShellMenuAccelerators",
+        AdvType::Bool,
+        1,
+        true,
+        "Shows access keys in KoopaGit's top-level entries and submenu name in Explorer's menu. Finder and Nautilus menus have none. On by default.",
+    ),
     adv(
         "ShortHashLengthForHyperLinkInLogMessage",
         AdvType::Dword,
         7,
         true,
+        "The fewest hex digits a commit hash in a log message needs to become a link. Default 7.",
     ),
-    adv("ShowContextMenuIcons", AdvType::Bool, 1, false),
-    adv("ShowAppContextMenuIcons", AdvType::Bool, 1, false),
-    adv("ShowListBackgroundImage", AdvType::Bool, 1, false),
-    adv("ShowListFullPathTooltip", AdvType::Bool, 1, false),
-    adv("SquashDate", AdvType::Dword, 0, false),
-    adv("StyleCommitMessages", AdvType::Bool, 1, false),
-    adv("StyleGitOutput", AdvType::Bool, 1, false),
-    adv("TGitCacheCheckContentMaxSize", AdvType::Dword, 10240, false),
-    adv("UseCustomWordBreak", AdvType::Dword, 2, false),
-    adv("UseLibgit2", AdvType::Bool, 1, false),
-    adv("VersionCheck", AdvType::Bool, 1, false),
-    adv("VersionCheckPreview", AdvType::Bool, 0, false),
-    adv("Win8SpellChecker", AdvType::Bool, 0, false),
+    adv(
+        "ShowContextMenuIcons",
+        AdvType::Bool,
+        1,
+        false,
+        "In TortoiseGit, shows icons beside its entries in Explorer's menu. KoopaGit's menu entries have no icons.",
+    ),
+    adv(
+        "ShowAppContextMenuIcons",
+        AdvType::Bool,
+        1,
+        false,
+        "In TortoiseGit, shows icons in the context menus of its dialogs. KoopaGit's menus have no icons.",
+    ),
+    adv(
+        "ShowListBackgroundImage",
+        AdvType::Bool,
+        1,
+        false,
+        "In TortoiseGit, draws a faint image behind file lists. KoopaGit's lists have no background image.",
+    ),
+    adv(
+        "ShowListFullPathTooltip",
+        AdvType::Bool,
+        1,
+        false,
+        "In TortoiseGit, shows a file's full path as a tooltip in file lists. KoopaGit has not built this.",
+    ),
+    adv(
+        "SquashDate",
+        AdvType::Dword,
+        0,
+        false,
+        "In TortoiseGit, chooses which date a squashed commit gets in a rebase. KoopaGit has not built this choice.",
+    ),
+    adv(
+        "StyleCommitMessages",
+        AdvType::Bool,
+        1,
+        false,
+        "In TortoiseGit, draws *bold*, _underlined_ and similar marks in commit messages. KoopaGit has not built this.",
+    ),
+    adv(
+        "StyleGitOutput",
+        AdvType::Bool,
+        1,
+        false,
+        "In TortoiseGit, colours git's output in the progress dialog. KoopaGit has not built this.",
+    ),
+    adv(
+        "TGitCacheCheckContentMaxSize",
+        AdvType::Dword,
+        10240,
+        false,
+        "In TortoiseGit, the largest file, in KB, the status cache compares by content. KoopaGit has no status cache process.",
+    ),
+    adv(
+        "UseCustomWordBreak",
+        AdvType::Dword,
+        2,
+        false,
+        "In TortoiseGit, how a double-click selects words in its editors. KoopaGit has no Scintilla editors.",
+    ),
+    adv(
+        "UseLibgit2",
+        AdvType::Bool,
+        1,
+        false,
+        "In TortoiseGit, uses libgit2 for some commands. KoopaGit uses gix and the git program instead.",
+    ),
+    adv(
+        "VersionCheck",
+        AdvType::Bool,
+        1,
+        false,
+        "In TortoiseGit, checks for a newer version every week. KoopaGit has no update server.",
+    ),
+    adv(
+        "VersionCheckPreview",
+        AdvType::Bool,
+        0,
+        false,
+        "In TortoiseGit, also offers preview releases in the update check. KoopaGit has no update server.",
+    ),
+    adv(
+        "Win8SpellChecker",
+        AdvType::Bool,
+        0,
+        false,
+        "In TortoiseGit, uses the Windows spell checker. KoopaGit has no spell checker.",
+    ),
 ];
 
 /// `COLORREF` (`0x00BBGGRR`) to `#RRGGBB`.
@@ -2307,6 +2605,34 @@ mod tests {
                 }
             }
         }
+        for e in ADVANCED {
+            let n = e.help.chars().count();
+            assert!(n > 0 && n <= 200, "{}: {n} characters", e.name);
+        }
+    }
+
+    #[test]
+    fn sections_that_need_it_are_described() {
+        let env = Env {
+            in_repo: true,
+            ..Env::default()
+        };
+        let all = pages(&env);
+        let desc = |id: &str| all.iter().find(|p| p.id == id).unwrap().description;
+        assert_eq!(desc("look"), CONTEXT_MENU_DESCRIPTION);
+        assert_eq!(
+            desc("overlay"),
+            "The small status icons the file manager draws on files and folders in a repository."
+        );
+        assert_eq!(desc("dialog3"), CONFIG_LEVELS);
+        assert_eq!(desc("bugtraqconfig"), CONFIG_LEVELS);
+        assert_eq!(desc("gitconfig"), CONFIG_LEVELS_NO_PROJECT);
+        assert!(!desc("gitconfig").contains(".tgitconfig"));
+        assert!(desc("hooks").starts_with("A hook runs a command of yours"));
+        assert_eq!(
+            desc("advanced"),
+            "Only change these values if you know what you are doing."
+        );
     }
 
     #[test]
