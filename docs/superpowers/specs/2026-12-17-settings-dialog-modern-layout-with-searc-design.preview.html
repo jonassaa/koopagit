@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Settings dialog preview (#204)</title>
+<style>
+:root{
+  --window-bg:#f3f4f7; --surface:#ffffff; --border:#dfe2e8; --border-strong:#c9ced8;
+  --accent:#3a5ccc; --muted:#6b7383; --fg:#1d2129; --hover:#1d21290a; --selection:#3a5ccc2e;
+  --notice-bg:#3a5ccc17; --disabled:#a3a9b5; --side-bg:#eceef2;
+  --panel-radius:8px; --control-radius:6px; --row-radius:5px;
+}
+*{box-sizing:border-box}
+body{margin:0;padding:24px;background:#d9dce3;font:13px/1.35 system-ui,-apple-system,"Segoe UI",Ubuntu,sans-serif;color:var(--fg)}
+.caption{max-width:860px;margin:0 auto 12px;color:#3d4350}
+.caption b{color:var(--fg)}
+.win{margin:0 auto;width:860px;height:640px;background:var(--window-bg);border-radius:10px;box-shadow:0 10px 30px #0003,0 0 0 1px #0002;overflow:hidden;display:flex;flex-direction:column}
+.titlebar{height:30px;flex:none;display:flex;align-items:center;justify-content:center;position:relative;background:#e9ebf0;border-bottom:1px solid var(--border);font-weight:600;font-size:12px;color:#4a5160}
+.titlebar .dots{position:absolute;left:10px;display:flex;gap:7px}
+.titlebar .dots i{width:11px;height:11px;border-radius:50%;background:#c9ced8;display:block}
+.body{flex:1;display:flex;min-height:0}
+.side{width:210px;flex:none;background:var(--side-bg);border-right:1px solid var(--border);padding:12px 8px;display:flex;flex-direction:column;gap:2px;overflow:hidden}
+.cat{padding:6px 10px;border-radius:var(--row-radius);white-space:nowrap}
+.cat.sel{background:var(--selection);font-weight:600}
+.sub{padding:3px 10px 3px 24px;color:var(--muted);font-size:12px;white-space:nowrap}
+.sub.cur{color:var(--accent)}
+.search{display:flex;align-items:center;gap:6px;height:30px;padding:0 10px;border:1px solid var(--border-strong);border-radius:var(--control-radius);background:var(--surface);color:var(--muted)}
+.search .glass{width:11px;height:11px;border:2px solid var(--muted);border-radius:50%;position:relative;flex:none}
+.search .glass::after{content:"";position:absolute;width:2px;height:6px;background:var(--muted);right:-4px;bottom:-5px;transform:rotate(-45deg)}
+.search .key{margin-left:auto;font-size:11px;border:1px solid var(--border);border-radius:4px;padding:0 5px;color:var(--muted)}
+.main{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0}
+.scroll{flex:1;min-height:0;overflow:hidden;padding:16px 20px;display:flex;flex-direction:column;gap:14px;position:relative}
+.ptitle{font-size:18px;font-weight:700}
+.pdesc{color:var(--muted);margin-top:-10px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--panel-radius)}
+.card-h{padding:10px 14px 4px;font-weight:600}
+.card-d{padding:0 14px 6px;color:var(--muted);font-size:12px}
+.opt{display:flex;align-items:flex-start;gap:12px;padding:9px 14px;border-top:1px solid var(--border)}
+.card-h + .opt,.card-d + .opt{border-top:none}
+.opt .txt{flex:1;min-width:0}
+.opt .lbl{font-weight:500}
+.help{color:var(--muted);font-size:12px;margin-top:2px}
+.cb{width:16px;height:16px;border:1px solid var(--border-strong);border-radius:4px;background:var(--surface);flex:none;margin-top:1px;display:inline-flex;align-items:center;justify-content:center;font-size:11px;color:#fff}
+.cb.on{background:var(--accent);border-color:var(--accent)}
+.cb.on::after{content:"✓"}
+.combo{min-width:170px;height:26px;border:1px solid var(--border-strong);border-radius:var(--control-radius);background:var(--surface);display:flex;align-items:center;padding:0 8px;gap:8px;flex:none}
+.combo::after{content:"▾";margin-left:auto;color:var(--muted)}
+.field{height:26px;border:1px solid var(--border-strong);border-radius:var(--control-radius);background:var(--surface);display:flex;align-items:center;padding:0 8px;flex:none}
+.footer{flex:none;display:flex;justify-content:flex-end;gap:8px;padding:10px 16px;border-top:1px solid var(--border)}
+.btn{display:inline-flex;align-items:center;height:28px;padding:0 14px;border-radius:var(--control-radius);border:1px solid var(--border-strong);background:var(--surface);color:var(--fg);white-space:nowrap}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:500}
+.btn.dis{color:var(--disabled)}
+.btn.small{height:24px;padding:0 10px;font-size:12px}
+.vbar{position:absolute;right:3px;width:6px;border-radius:3px;background:#1d212926}
+.fade{position:absolute;left:0;right:0;bottom:0;height:40px;background:linear-gradient(#f3f4f700,#f3f4f7)}
+.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11px;color:var(--muted)}
+
+.win{margin-bottom:8px}
+h2{max-width:860px;margin:30px auto 10px;font-size:14px;color:#3d4350}
+.res{display:flex;flex-direction:column;gap:1px;padding:4px}
+.r{padding:7px 12px;border-radius:var(--row-radius)}
+.r.sel{background:var(--selection)}
+.r .loc{font-size:12px;color:var(--muted);margin-top:2px}
+.r mark{background:#c997002b;color:inherit;border-radius:2px;padding:0 1px}
+.r.na{opacity:.6}
+.badge{display:inline-flex;align-items:center;height:18px;padding:0 8px;border-radius:9px;font-size:11px;font-weight:500;background:#7b84941f;color:#59606d;border:1px solid #7b849459;margin-left:6px}
+.flash{background:#3a5ccc14;box-shadow:inset 3px 0 0 var(--accent)}
+.scope{display:flex;align-items:center;gap:12px;padding:6px 14px;flex-wrap:wrap}
+.radio{display:inline-flex;align-items:center;gap:6px}
+.radio i{width:16px;height:16px;border-radius:8px;border:1px solid var(--border-strong);background:var(--surface);display:inline-flex;align-items:center;justify-content:center}
+.radio.on i::after{content:"";width:8px;height:8px;border-radius:4px;background:var(--accent)}
+</style></head>
+<body>
+<p class="caption"><b>The Settings dialog after #204</b>, in the Light theme on macOS, at the default 860 × 640 px. Four states of the same window.</p>
+<h2>1. A category: Log, scrolled to Avatars</h2>
+<div class="win">
+  <div class="titlebar"><span class="dots"><i></i><i></i><i></i></span>Settings - KoopaGit</div>
+  <div class="body"><div class="side"><div class="search" style=""><span class="glass"></span><span style="">Search settings</span><span class="key">Ctrl+F</span></div><div style="height:8px"></div><div class="cat">General</div><div class="cat">File manager</div><div class="cat sel">Log</div><div class="sub">Commit list</div><div class="sub cur">Avatars</div><div class="sub">Describe</div><div class="sub">Graph colours</div><div class="sub">Revision graph colours</div><div class="cat">Commit</div><div class="cat">Diff, merge and blame</div><div class="cat">Git</div><div class="cat">Hooks and issue trackers</div><div class="cat">Network and email</div><div class="cat">Dialogs</div><div class="cat">Saved data</div><div class="cat">Advanced</div></div>
+  <div class="main"><div class="scroll">
+    <div class="ptitle">Log</div><div class="pdesc">How the Log window and the revision graph show commits.</div>
+    <div class="card">
+      <div class="card-h">Commit list</div>
+      <div class="opt" style=""><div class="txt"><div class="lbl">Default limitation of log messages:</div><div class="help">How many commits the Log window loads when it opens: all of them, a number of commits, or a time span.</div></div><span class="combo">No limitation</span></div>
+      <div class="opt" style=""><span class="cb"></span><div class="txt"><div class="lbl">Relative Times in log</div><div class="help">Shows “3 days ago” instead of the date and time.</div></div></div>
+      <div class="opt" style=""><span class="cb"></span><div class="txt"><div class="lbl">Can double-click in log list to compare with previous revision</div><div class="help">A double-click on a commit opens its changes against its parent, instead of the commit's details.</div></div></div>
+    </div>
+    <div class="card">
+      <div class="card-h">Avatars</div>
+      <div class="opt" style="border-radius:0"><span class="cb"></span><div class="txt"><div class="lbl">Enable Gravatar</div><div class="help">Shows each author's picture from gravatar.com. KoopaGit sends a hash of the author's email address to that server.</div></div></div>
+      <div class="opt" style=""><div class="txt"><div class="lbl">Gravatar URL:</div><div class="help">The address pictures are loaded from. KoopaGit replaces %HASH% with the hash of the email address.</div></div><span class="field" style="width:300px">https://gravatar.com/avatar/%HASH%?d=identicon</span></div>
+    </div>
+    <div class="card"><div class="card-h">Describe</div><div class="opt" style=""><span class="cb"></span><div class="txt"><div class="lbl">Show describe in log</div><div class="help">Adds the nearest tag of each commit to the Log, as <span class="mono">git describe</span> names it.</div></div></div></div>
+    <div class="fade"></div><div class="vbar" style="top:110px;height:220px"></div>
+  </div></div></div>
+  <div class="footer"><span class="btn primary">OK</span><span class="btn">Cancel</span><span class="btn dis">Apply</span></div>
+</div>
+<h2>2. Search: “date” typed in the search field</h2>
+<div class="win">
+  <div class="titlebar"><span class="dots"><i></i><i></i><i></i></span>Settings - KoopaGit</div>
+  <div class="body"><div class="side"><div class="search" style="border-color:var(--accent);box-shadow:0 0 0 2px #3a5ccc33"><span class="glass"></span><span style="color:var(--fg)">date</span><span class="key" style="border:none;font-size:14px">×</span></div><div style="height:8px"></div><div class="cat">General</div><div class="cat">File manager</div><div class="cat sel">Log</div><div class="sub cur">Commit list</div><div class="sub">Avatars</div><div class="sub">Describe</div><div class="sub">Graph colours</div><div class="sub">Revision graph colours</div><div class="cat">Commit</div><div class="cat">Diff, merge and blame</div><div class="cat">Git</div><div class="cat">Hooks and issue trackers</div><div class="cat">Network and email</div><div class="cat">Dialogs</div><div class="cat">Saved data</div><div class="cat">Advanced</div></div>
+  <div class="main"><div class="scroll" style="gap:8px">
+    <div style="color:var(--muted)">14 settings match “date”.</div>
+    <div class="card"><div class="res">
+      <div class="r sel">
+        <div class="lbl" style="font-weight:600">Short <mark>date</mark>/time format in log messages</div>
+        <div class="help">Shows dates as 2026-12-17 14:03 instead of the long form with the weekday.</div>
+        <div class="loc">Log › Commit list · <span class="mono">LogDateFormat</span></div></div><div class="r">
+        <div class="lbl" style="font-weight:600">Use system locale for <mark>date</mark>/time</div>
+        <div class="help">Formats dates the way your system's region setting does.</div>
+        <div class="loc">Log › Commit list · <span class="mono">UseSystemLocaleForDates</span></div></div><div class="r">
+        <div class="lbl" style="font-weight:600">Relative Times in log</div>
+        <div class="help">Shows “3 days ago” instead of the <mark>date</mark> and time.</div>
+        <div class="loc">Log › Commit list · <span class="mono">RelativeTimes</span></div></div><div class="r">
+        <div class="lbl" style="font-weight:600">Default limitation of log messages:</div>
+        <div class="help">… or a time span, counted back from today's <mark>date</mark>.</div>
+        <div class="loc">Log › Commit list · <span class="mono">LogDialog\NumberOfLogsScale</span></div></div><div class="r">
+        <div class="lbl" style="font-weight:600">Submodule Update...</div>
+        <div class="help">Up<mark>date</mark>s submodules. A context menu entry.</div>
+        <div class="loc">File manager › Context menu</div></div><div class="r na">
+        <div class="lbl" style="font-weight:600">Automatically check for newer versions every week<span class="badge">Not available in KoopaGit</span></div>
+        <div class="help">Checks for an up<mark>date</mark> of KoopaGit once a week.</div>
+        <div class="loc">General › Language and theme · <span class="mono">VersionCheck</span></div></div>
+      <div class="r" style="color:var(--muted);font-size:12px">… 8 more</div>
+    </div></div>
+    <div class="fade"></div>
+  </div></div></div>
+  <div class="footer"><span class="btn primary">OK</span><span class="btn">Cancel</span><span class="btn dis">Apply</span></div>
+</div>
+<h2>3. File manager › Context menu, with a box ticked and not yet applied</h2>
+<div class="win">
+  <div class="titlebar"><span class="dots"><i></i><i></i><i></i></span>Settings - KoopaGit</div>
+  <div class="body"><div class="side"><div class="search" style=""><span class="glass"></span><span style="">Search settings</span><span class="key">Ctrl+F</span></div><div style="height:8px"></div><div class="cat">General</div><div class="cat sel">File manager</div><div class="sub cur">Context menu</div><div class="sub">Icon overlays</div><div class="cat">Log</div><div class="cat">Commit</div><div class="cat">Diff, merge and blame</div><div class="cat">Git</div><div class="cat">Hooks and issue trackers</div><div class="cat">Network and email</div><div class="cat">Dialogs</div><div class="cat">Saved data</div><div class="cat">Advanced</div></div>
+  <div class="main"><div class="scroll">
+    <div class="ptitle">File manager</div><div class="pdesc">KoopaGit's entries in the right-click menu, and the status icons on files and folders.</div>
+    <div style="display:flex;gap:14px">
+      <div class="card" style="flex:1;min-width:0">
+        <div class="card-h">Context menu</div>
+        <div class="card-d" style="font-size:13px;color:var(--fg)">When you right-click a file or folder in Finder, KoopaGit adds its entries to that menu. Most entries sit in a <b>KoopaGit</b> submenu, so the menu stays short.</div>
+        <div class="card-d"><b>Top level</b>: the entry sits directly in the menu, not in the KoopaGit submenu. <b>Only with Shift</b>: the entry shows only when you hold Shift while you right-click.</div>
+        <div style="display:flex;padding:6px 14px;border-top:1px solid var(--border);border-bottom:1px solid var(--border);font-size:12px;font-weight:500;color:var(--muted)">
+          <span style="flex:1">Entry</span><span style="width:70px;text-align:center">Top level</span><span style="width:80px;text-align:center">Only with Shift</span></div>
+        <div style="display:flex;align-items:center;padding:4px 14px"><span style="flex:1;min-width:0">Clone...</span>
+          <span style="width:70px;display:flex;justify-content:center"><span class="cb on"></span></span><span style="width:80px;display:flex;justify-content:center"><span class="cb"></span></span></div><div style="display:flex;align-items:center;padding:4px 14px"><span style="flex:1;min-width:0">Pull...</span>
+          <span style="width:70px;display:flex;justify-content:center"><span class="cb"></span></span><span style="width:80px;display:flex;justify-content:center"><span class="cb"></span></span></div><div style="display:flex;align-items:center;padding:4px 14px"><span style="flex:1;min-width:0">Fetch...</span>
+          <span style="width:70px;display:flex;justify-content:center"><span class="cb"></span></span><span style="width:80px;display:flex;justify-content:center"><span class="cb"></span></span></div><div style="display:flex;align-items:center;padding:4px 14px"><span style="flex:1;min-width:0">Push...</span>
+          <span style="width:70px;display:flex;justify-content:center"><span class="cb"></span></span><span style="width:80px;display:flex;justify-content:center"><span class="cb"></span></span></div><div style="display:flex;align-items:center;padding:4px 14px"><span style="flex:1;min-width:0">Sync...</span>
+          <span style="width:70px;display:flex;justify-content:center"><span class="cb on"></span></span><span style="width:80px;display:flex;justify-content:center"><span class="cb"></span></span></div><div style="display:flex;align-items:center;padding:4px 14px"><span style="flex:1;min-width:0">Commit...</span>
+          <span style="width:70px;display:flex;justify-content:center"><span class="cb on"></span></span><span style="width:80px;display:flex;justify-content:center"><span class="cb"></span></span></div><div style="display:flex;align-items:center;padding:4px 14px"><span style="flex:1;min-width:0">SVN DCommit...</span>
+          <span style="width:70px;display:flex;justify-content:center"><span class="cb"></span></span><span style="width:80px;display:flex;justify-content:center"><span class="cb"></span></span></div><div style="display:flex;align-items:center;padding:4px 14px"><span style="flex:1;min-width:0">Diff</span>
+          <span style="width:70px;display:flex;justify-content:center"><span class="cb"></span></span><span style="width:80px;display:flex;justify-content:center"><span class="cb"></span></span></div><div style="display:flex;align-items:center;padding:4px 14px"><span style="flex:1;min-width:0">Diff later</span>
+          <span style="width:70px;display:flex;justify-content:center"><span class="cb"></span></span><span style="width:80px;display:flex;justify-content:center"><span class="cb"></span></span></div><div style="display:flex;align-items:center;padding:4px 14px"><span style="flex:1;min-width:0">Show log</span>
+          <span style="width:70px;display:flex;justify-content:center"><span class="cb"></span></span><span style="width:80px;display:flex;justify-content:center"><span class="cb"></span></span></div>
+        <div style="padding:4px 14px;color:var(--muted);font-size:12px">… more entries</div>
+        <div style="padding:8px 14px"><span class="btn small">Restore Default</span></div>
+      </div>
+      <div style="width:240px;flex:none;display:flex;flex-direction:column;gap:6px">
+        <div style="font-weight:600">Preview</div>
+        <div class="help" style="margin-top:-4px">The menu for a changed file in a repository on branch <span class="mono">main</span>, with the choices on the left, saved or not.</div>
+        <div style="background:var(--surface);border:1px solid var(--border-strong);border-radius:6px;box-shadow:0 4px 12px #0002;padding:4px 0;font-size:12px">
+          <div style="padding:3px 10px;white-space:nowrap;color:var(--muted)">Open</div><div style="padding:3px 10px;white-space:nowrap;color:var(--muted)">Copy</div><div style="height:1px;background:var(--border);margin:3px 6px"></div>
+          <div style="padding:3px 10px;white-space:nowrap;">Git Sync...</div><div style="padding:3px 10px;white-space:nowrap;">Git Commit -&gt; “main”...</div>
+          <div style="padding:3px 10px;white-space:nowrap;background:var(--selection)">KoopaGit<span style="float:right">▸</span></div>
+        </div>
+        <div style="background:var(--surface);border:1px solid var(--border-strong);border-radius:6px;box-shadow:0 4px 12px #0002;padding:4px 0;font-size:12px;margin-left:34px;margin-top:-10px">
+          <div style="padding:3px 10px;white-space:nowrap;">Pull...</div><div style="padding:3px 10px;white-space:nowrap;">Fetch...</div><div style="padding:3px 10px;white-space:nowrap;">Push...</div><div style="height:1px;background:var(--border);margin:3px 6px"></div><div style="padding:3px 10px;white-space:nowrap;">Diff</div><div style="padding:3px 10px;white-space:nowrap;">Diff later</div><div style="padding:3px 10px;white-space:nowrap;">Diff with previous version</div><div style="padding:3px 10px;white-space:nowrap;">Show log</div><div style="height:1px;background:var(--border);margin:3px 6px"></div><div style="padding:3px 10px;white-space:nowrap;color:var(--muted)">…</div>
+        </div>
+        <div style="display:flex;gap:6px;align-items:center;font-size:12px"><span class="cb"></span><span>Show the menu as with Shift held</span></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="opt" style=""><span class="cb"></span><div class="txt"><div class="lbl">Hide Menus for unversioned paths</div><div class="help">Shows no KoopaGit entries for files and folders that are not in a repository.</div></div></div>
+    </div>
+    <div class="fade"></div>
+  </div></div></div>
+  <div class="footer"><span class="btn primary">OK</span><span class="btn">Cancel</span><span class="btn">Apply</span></div>
+</div>
+<h2>4. A section that writes git config values: Git › Config values</h2>
+<div class="win">
+  <div class="titlebar"><span class="dots"><i></i><i></i><i></i></span>Settings - KoopaGit</div>
+  <div class="body"><div class="side"><div class="search" style=""><span class="glass"></span><span style="">Search settings</span><span class="key">Ctrl+F</span></div><div style="height:8px"></div><div class="cat">General</div><div class="cat">File manager</div><div class="cat">Log</div><div class="cat">Commit</div><div class="cat">Diff, merge and blame</div><div class="cat sel">Git</div><div class="sub cur">Config values</div><div class="sub">Remotes</div><div class="cat">Hooks and issue trackers</div><div class="cat">Network and email</div><div class="cat">Dialogs</div><div class="cat">Saved data</div><div class="cat">Advanced</div></div>
+  <div class="main"><div class="scroll">
+    <div class="ptitle">Git</div><div class="pdesc">Your git identity and other git config values, and this repository's remotes.</div>
+    <div class="card">
+      <div class="card-h">Config values</div>
+      <div class="scope"><span>Config source:</span>
+        <span class="radio on"><i></i>Effective</span><span class="radio"><i></i>Local</span><span class="radio"><i></i>Global</span><span class="radio"><i></i>System</span>
+        <span style="margin-left:12px">Save to:</span><span class="combo">Local</span></div>
+      <div class="card-d" style="padding-top:2px">Git reads each value from several files. <b>Effective</b> shows the value git uses. <b>Local</b> is this repository's .git/config, <b>Global</b> is your own config for every repository, and <b>System</b> applies to every user of this computer. Your changes are saved to the file chosen in Save to.</div>
+      <div class="card-h" style="font-size:12px;color:var(--muted);padding-top:6px">User Info</div>
+      <div class="opt" style=""><div class="txt"><div class="lbl">Name:</div><div class="help">Your name in the commits you make (<span class="mono">user.name</span>).</div></div><span class="field" style="width:260px">Anna Berg</span></div>
+      <div class="opt" style=""><div class="txt"><div class="lbl">Email:</div><div class="help">Your email address in the commits you make (<span class="mono">user.email</span>).</div></div><span class="field" style="width:260px">anna@example.com</span></div>
+    </div>
+    <div class="fade"></div>
+  </div></div></div>
+  <div class="footer"><span class="btn primary">OK</span><span class="btn">Cancel</span><span class="btn dis">Apply</span></div>
+</div>
+</body></html>
