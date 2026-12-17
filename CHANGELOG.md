@@ -7,6 +7,16 @@ and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-17
+
+### Added
+
+- **Collapse unchanged lines** in Settings › Diff, merge and blame › Diff
+  viewer (`TortoiseGitMerge\Collapsed`, on by default). Turned off, the diff
+  pane in the Log, Compare Revisions and KoopaGitMerge shows each file whole
+  instead of folding its unchanged lines. Each newly opened file starts as
+  the setting says, and ≡ still switches the file on screen.
+
 ### Changed
 
 - The Settings dialog has a new layout. A sidebar lists eleven categories by
@@ -133,7 +143,8 @@ is listed in `SHA256SUMS`.
   status), keeps a bounded status cache, sends folders and selections of any
   size on standard input, and clears a badge whose file no longer has one.
 
-[Unreleased]: https://github.com/jonassaa/koopagit/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/jonassaa/koopagit/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/jonassaa/koopagit/releases/tag/v0.5.0
 [0.4.0]: https://github.com/jonassaa/koopagit/releases/tag/v0.4.0
 [0.3.0]: https://github.com/jonassaa/koopagit/releases/tag/v0.3.0
 [0.2.0]: https://github.com/jonassaa/koopagit/releases/tag/v0.2.0
