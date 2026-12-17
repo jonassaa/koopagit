@@ -4,6 +4,7 @@ use crate::editor;
 #[cfg(windows)]
 mod credentials;
 pub mod pages;
+pub mod search;
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -25,7 +26,8 @@ use self::pages::{
     block_trust_value, colorref_to_hex, hex_to_colorref, join_prog, split_prog,
 };
 use crate::{
-    CheckRow, DialogResult, KvRow, OptRow, SettingsDialog, TreeRow, spawn_launcher, window_title,
+    DialogResult, KvRow, MenuRow, OptRow, ResultRow, SectionRow, SettingsDialog, spawn_launcher,
+    window_title,
 };
 
 /// Questions shown in the notice bar.
@@ -63,7 +65,7 @@ enum Notice {
     Warning,
 }
 
-/// The Settings page (index) and level a Bugtraq Regex Tester was opened from.
+/// The Settings section (index) and level a Bugtraq Regex Tester was opened from.
 type TesterTarget = (usize, ConfigScope);
 
 #[derive(Debug, Clone, Default)]
@@ -106,9 +108,20 @@ const REMOTE_HINT: &str = "When you type the URL, the remote name will be automa
 
 const DONT_SHOW_AGAIN: &str = "Don't show this message again";
 
+/// What a section's card draws besides its rows (`SectionRow.kind`).
+const CARD_PLAIN: i32 = 0;
+const CARD_CONFIG: i32 = 1;
+const CARD_SIDE_LIST: i32 = 2;
+const CARD_CONTEXT_MENU: i32 = 3;
+const CARD_ADVANCED: i32 = 4;
+
 struct State {
+    /// The sections, category by category.
     pages: Vec<Page>,
+    /// The category shown.
     current: usize,
+    /// The section `/page:` asked for: the dialog opens scrolled to it.
+    opened: usize,
     settings: Settings,
     reg_dirty: bool,
     cfg: GitConfig,
@@ -142,6 +155,69 @@ struct State {
     /// "Test" was clicked: open the Bugtraq Regex Tester with this value; its
     /// OK writes back into the page and level Test was clicked on.
     open_tester: Option<(TesterTarget, String)>,
+    /// Everything the search field can find, built once.
+    index: Vec<search::Entry>,
+    /// The results of the current search text.
+    hits: Vec<search::Hit>,
+}
+
+/// Where a chosen search result opens, as `open-result` takes it: `kind` 1
+/// section `index` with the focus on row `focus`, 2 row `index`, 3 context
+/// menu table row `index`, 4 Advanced row `index`, 5 section `index` with the
+/// focus on the context menu table's first check box, 6 section `index` with
+/// the focus on the first Advanced value, 7 the context menu table's
+/// "Restore Default" button.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Jump {
+    kind: i32,
+    index: i32,
+    focus: i32,
+}
+
+/// `text` as markdown for `StyledText`, the `ranges` drawn underlined in
+/// `accent`, the whole text in bold when `bold`.
+fn styled(text: &str, ranges: &[std::ops::Range<usize>], bold: bool, accent: &str) -> String {
+    fn escape(out: &mut String, part: &str) {
+        for c in part.chars() {
+            match c {
+                '\n' | '\r' => out.push(' '),
+                c if c.is_ascii_punctuation() => {
+                    out.push('\\');
+                    out.push(c);
+                }
+                c => out.push(c),
+            }
+        }
+    }
+    let mut out = String::new();
+    if bold {
+        out.push_str("**");
+    }
+    let mut at = 0;
+    for r in ranges {
+        escape(&mut out, &text[at..r.start]);
+        out.push_str(&format!("<font color=\"{accent}\"><u>"));
+        escape(&mut out, &text[r.clone()]);
+        out.push_str("</u></font>");
+        at = r.end;
+    }
+    escape(&mut out, &text[at..]);
+    if bold {
+        out.push_str("**");
+    }
+    out
+}
+
+fn styled_text(text: &str, ranges: &[std::ops::Range<usize>], bold: bool) -> slint::StyledText {
+    // Theme.accent of the current style (theme.slint).
+    let accent = match crate::window::theme_style() {
+        1 => "#3a5ccc",
+        2 => "#7b93f5",
+        _ => "#0366d6",
+    };
+    let text = text.trim();
+    slint::StyledText::from_markdown(&styled(text, ranges, bold, accent))
+        .unwrap_or_else(|_| slint::StyledText::from_plain_text(text))
 }
 
 fn new_hook() -> Hook {
@@ -199,10 +275,11 @@ impl State {
         )
         .unwrap_or_default();
         let pages = pages::pages(&env);
-        let current = pages::default_page(&pages, requested, in_repo);
+        let opened = pages::default_page(&pages, requested, in_repo);
         let mut st = State {
+            current: pages[opened].category,
+            opened,
             pages,
-            current,
             settings,
             reg_dirty: false,
             cfg,
@@ -224,7 +301,10 @@ impl State {
             ssh_dirty: false,
             sender,
             open_tester: None,
+            index: Vec::new(),
+            hits: Vec::new(),
         };
+        st.index = search::index(&st.pages);
         st.hooks = hooks::parse(&st.settings.string(hooks::SETTINGS_KEY, ""));
         for i in 0..st.pages.len() {
             if let Some(honor) = st.pages[i].config_source {
@@ -246,14 +326,172 @@ impl State {
                 );
             }
         }
-        st.show_page(current);
+        st.show_category(st.current);
         st
     }
 
-    /// Makes `page` current and fills it the first time it is shown.
+    /// The sections of category `c`, as indices into `pages`.
+    fn sections(&self, c: usize) -> Vec<usize> {
+        (0..self.pages.len())
+            .filter(|i| self.pages[*i].category == c)
+            .collect()
+    }
+
+    /// Shows the category of section `page`.
     fn show_page(&mut self, page: usize) {
-        self.current = page.min(self.pages.len() - 1);
-        let page = self.current;
+        let c = self.pages[page.min(self.pages.len() - 1)].category;
+        self.show_category(c);
+    }
+
+    /// Searches for `text` and gives the result rows.
+    fn search(&mut self, text: &str) -> Vec<ResultRow> {
+        self.hits = search::search(&self.index, text);
+        self.hits
+            .iter()
+            .map(|h| {
+                let e = &self.index[h.entry];
+                ResultRow {
+                    label: styled_text(&e.label, &h.label, true),
+                    help: styled_text(&e.help, &h.help, false),
+                    location: e.location.as_str().into(),
+                    key: e.key.as_str().into(),
+                    available: e.available,
+                }
+            })
+            .collect()
+    }
+
+    /// The line above the results.
+    fn result_summary(&self, text: &str) -> String {
+        let text = text.trim();
+        match self.hits.len() {
+            0 => format!("No settings match \u{201c}{text}\u{201d}."),
+            1 => format!("1 setting matches \u{201c}{text}\u{201d}."),
+            n => format!("{n} settings match \u{201c}{text}\u{201d}."),
+        }
+    }
+
+    fn choosable(&self, i: usize) -> bool {
+        self.hits
+            .get(i)
+            .is_some_and(|h| self.index[h.entry].available)
+    }
+
+    /// The first result that can be chosen, or -1.
+    fn first_result(&self) -> i32 {
+        (0..self.hits.len())
+            .find(|i| self.choosable(*i))
+            .map_or(-1, |i| i as i32)
+    }
+
+    /// The next result that can be chosen from `from`, down (`dir` 1) or up
+    /// (-1); `from` when there is none.
+    fn step_result(&self, from: i32, dir: i32) -> i32 {
+        let mut i = from;
+        loop {
+            i += dir.signum();
+            if i < 0 || i as usize >= self.hits.len() || dir == 0 {
+                return from;
+            }
+            if self.choosable(i as usize) {
+                return i;
+            }
+        }
+    }
+
+    /// Opens search result `i`: its category, and where the page goes.
+    fn choose(&mut self, i: usize) -> Option<Jump> {
+        if !self.choosable(i) {
+            return None;
+        }
+        let target = self.index[self.hits[i].entry].target;
+        self.hits.clear();
+        let jump = |kind, index: usize, focus: i32| Jump {
+            kind,
+            index: index as i32,
+            focus,
+        };
+        match target {
+            search::Target::Section(p) => {
+                self.show_page(p);
+                let s = self.sections(self.current).iter().position(|x| *x == p)?;
+                match self.pages[p].special {
+                    Special::ContextMenu => return Some(jump(5, s, -1)),
+                    Special::Advanced => return Some(jump(6, s, -1)),
+                    _ => {}
+                }
+                let focus = self
+                    .row_map()
+                    .iter()
+                    .position(|(sp, o)| {
+                        *sp == p
+                            && !matches!(self.pages[p].options[*o].kind, Kind::Group | Kind::Note)
+                    })
+                    .map_or(-1, |r| r as i32);
+                Some(jump(1, s, focus))
+            }
+            search::Target::Option(p, o) => {
+                self.show_page(p);
+                let row = self.row_map().iter().position(|x| *x == (p, o))?;
+                Some(jump(2, row, -1))
+            }
+            search::Target::MenuEntry(m) => {
+                let p = self
+                    .pages
+                    .iter()
+                    .position(|x| x.special == Special::ContextMenu)?;
+                self.show_page(p);
+                Some(jump(3, m, -1))
+            }
+            search::Target::MenuRestore => {
+                let p = self
+                    .pages
+                    .iter()
+                    .position(|x| x.special == Special::ContextMenu)?;
+                self.show_page(p);
+                Some(jump(7, 0, -1))
+            }
+            search::Target::Advanced(a) => {
+                let p = self
+                    .pages
+                    .iter()
+                    .position(|x| x.special == Special::Advanced)?;
+                self.show_page(p);
+                Some(jump(4, a, -1))
+            }
+            search::Target::None => None,
+        }
+    }
+
+    /// Makes category `c` current and fills each of its sections the first
+    /// time it is shown.
+    fn show_category(&mut self, c: usize) {
+        self.current = c.min(pages::categories().len() - 1);
+        for page in self.sections(self.current) {
+            self.fill_section(page);
+        }
+        // The hint shows each time the category opens on an empty list.
+        self.remote.hint = self.special_section(Special::Remote).is_some()
+            && self.remote.list.is_empty()
+            && self.remote.name.is_empty();
+    }
+
+    /// The section of the current category with `special`, if any.
+    fn special_section(&self, special: Special) -> Option<usize> {
+        self.sections(self.current)
+            .into_iter()
+            .find(|i| self.pages[*i].special == special)
+    }
+
+    /// The section of the current category with the config-source selector.
+    fn config_section(&self) -> Option<usize> {
+        self.sections(self.current)
+            .into_iter()
+            .find(|i| self.git.contains_key(i))
+    }
+
+    /// Fills `page` the first time its category is shown.
+    fn fill_section(&mut self, page: usize) {
         if self.git.get(&page).is_some_and(|g| !g.filled) {
             self.load_git(page);
             // Git page: with no identity at all, start on the Global level.
@@ -276,18 +514,12 @@ impl State {
             self.remotes_loaded = true;
             self.reload_remotes(None);
         }
-        // The hint shows each time the page opens on an empty list.
-        self.remote.hint = self.pages[page].special == Special::Remote
-            && self.remote.list.is_empty()
-            && self.remote.name.is_empty();
     }
 
     /// The Remote page's notice without buttons: the collision warning, else
     /// the empty-list hint.
     fn remote_notice(&self) -> Option<(&'static str, Notice)> {
-        if self.page().special != Special::Remote {
-            return None;
-        }
+        self.special_section(Special::Remote)?;
         if self.remote.collides {
             Some((REMOTE_COLLIDES, Notice::Warning))
         } else if self.remote.hint {
@@ -331,10 +563,6 @@ impl State {
     /// Forgets every level after a write; the next read loads it again.
     fn drop_config_cache(&mut self) {
         self.config.clear();
-    }
-
-    fn page(&self) -> &Page {
-        &self.pages[self.current]
     }
 
     fn load_git(&mut self, page: usize) {
@@ -422,18 +650,64 @@ impl State {
         self.reg_dirty = true;
     }
 
-    fn checklist(&self) -> Vec<CheckRow> {
-        let Special::Checklist(ext) = self.page().special else {
-            return vec![];
-        };
-        let mask = self.menu_mask(ext);
+    /// The context menu table: one row per entry, with both masks.
+    fn menu_rows(&self) -> Vec<MenuRow> {
+        let (top, shift) = (self.menu_mask(false), self.menu_mask(true));
         settings_entries()
             .into_iter()
-            .map(|(bit, label)| CheckRow {
+            .map(|(bit, label, help)| MenuRow {
                 label: label.into(),
-                checked: mask & bit != 0,
+                help: help.into(),
+                top: top & bit != 0,
+                shift: shift & bit != 0,
             })
             .collect()
+    }
+
+    /// Ticks or clears entry `i` in the "Top level" column, or in the "Only
+    /// with Shift" column when `shift`.
+    fn menu_toggle(&mut self, i: usize, shift: bool, on: bool) {
+        let Some((bit, _, _)) = settings_entries().get(i).cloned() else {
+            return;
+        };
+        let mask = self.menu_mask(shift);
+        self.set_menu_mask(shift, if on { mask | bit } else { mask & !bit });
+    }
+
+    /// "Restore Default" of the context menu: both masks.
+    fn menu_restore(&mut self) {
+        self.set_menu_mask(false, bits::DEFAULT_TOP);
+        self.set_menu_mask(true, bits::DEFAULT_EXT);
+    }
+
+    /// The preview of the right-click menu for a changed file, `README.md`, in
+    /// a repository on branch `main`, built from the unsaved masks; with Shift
+    /// held when `shift`. Gives the top-level labels and the submenu labels,
+    /// without `&`; a separator is an empty string.
+    fn menu_preview(&self, shift: bool) -> (Vec<String>, Vec<String>) {
+        use koopagit_shell::flags::{EXTENDED, INGIT, ONLYONE};
+        use koopagit_shell::menu::{MenuSettings, Node, Selection, build, strip_accelerators};
+        let sel = Selection {
+            flags: INGIT | ONLYONE | if shift { EXTENDED } else { 0 },
+            items: vec![PathBuf::from("/repo/README.md")],
+            branch: Some("main".into()),
+            ..Default::default()
+        };
+        let mut ms = MenuSettings::from_settings(&self.settings);
+        ms.diff_later = None;
+        let menu = build(&sel, &ms);
+        let labels = |nodes: &[Node]| -> Vec<String> {
+            nodes
+                .iter()
+                .map(|n| match n {
+                    Node::Item { label, .. } | Node::Submenu { label, .. } => {
+                        strip_accelerators(label)
+                    }
+                    Node::Separator => String::new(),
+                })
+                .collect()
+        };
+        (labels(&menu.top), labels(&menu.submenu))
     }
 
     fn prog_is_external(&self, key: &'static str) -> bool {
@@ -447,8 +721,9 @@ impl State {
         self.settings.string(key, default)
     }
 
+    /// The config-source state of the current category's config section.
     fn git_page(&self) -> Option<&GitPage> {
-        self.git.get(&self.current)
+        self.config_section().and_then(|p| self.git.get(&p))
     }
 
     fn clear_count(&self, t: ClearTarget) -> usize {
@@ -526,16 +801,64 @@ impl State {
         self.settings.save_where(pick).map_err(|e| e.to_string())
     }
 
-    /// The rows of the current page.
+    /// Maps a row of [`State::rows`] to its (section, option): every option
+    /// of the current category's sections, without the unavailable ones.
+    fn row_map(&self) -> Vec<(usize, usize)> {
+        self.sections(self.current)
+            .into_iter()
+            .flat_map(|p| {
+                self.pages[p]
+                    .options
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, o)| !o.unavailable)
+                    .map(move |(i, _)| (p, i))
+            })
+            .collect()
+    }
+
+    /// The section and option of row `i`.
+    fn opt_at(&self, i: usize) -> Option<(usize, Opt)> {
+        let (p, o) = *self.row_map().get(i)?;
+        Some((p, self.pages[p].options[o].clone()))
+    }
+
+    /// The rows of the current category's sections.
     fn rows(&self) -> Vec<OptRow> {
-        let page = self.page();
-        let git = self.git_page();
-        let read_only =
-            git.is_some_and(|g| matches!(g.scope, ConfigScope::Effective | ConfigScope::System));
+        let sections = self.sections(self.current);
         let cache_default = self.reg("CacheType", "1") == "1";
-        page.options
-            .iter()
-            .map(|opt| self.row(opt, git, read_only, cache_default))
+        self.row_map()
+            .into_iter()
+            .map(|(p, o)| {
+                let git = self.git.get(&p);
+                let read_only = git.is_some_and(|g| {
+                    matches!(g.scope, ConfigScope::Effective | ConfigScope::System)
+                });
+                let mut row = self.row(&self.pages[p].options[o], git, read_only, cache_default);
+                row.section = sections.iter().position(|s| *s == p).unwrap_or(0) as i32;
+                row
+            })
+            .collect()
+    }
+
+    /// The cards of the current category.
+    fn section_rows(&self) -> Vec<SectionRow> {
+        self.sections(self.current)
+            .into_iter()
+            .map(|p| {
+                let page = &self.pages[p];
+                SectionRow {
+                    title: page.label.into(),
+                    description: page.description.into(),
+                    kind: match page.special {
+                        _ if page.config_source.is_some() => CARD_CONFIG,
+                        Special::Remote | Special::Hooks => CARD_SIDE_LIST,
+                        Special::ContextMenu => CARD_CONTEXT_MENU,
+                        Special::Advanced => CARD_ADVANCED,
+                        Special::None => CARD_PLAIN,
+                    },
+                }
+            })
             .collect()
     }
 
@@ -549,6 +872,8 @@ impl State {
         let mut row = OptRow {
             kind: kind_code(&opt.kind),
             label: opt.label.clone().into(),
+            help: opt.help.into(),
+            section: 0,
             text: SharedString::new(),
             checked: false,
             tri: 2,
@@ -574,10 +899,6 @@ impl State {
         self.fill_store(&mut row, opt, git, read_only, cache_default);
         if let Kind::Button(a) = &opt.kind {
             self.button_enabled(&mut row, *a, git, read_only);
-        }
-        if opt.unavailable {
-            row.enabled = false;
-            row.label = format!("{}{}", opt.label, pages::UNAVAILABLE).into();
         }
         row
     }
@@ -725,7 +1046,7 @@ impl State {
     // ----- edits -----
 
     fn edit_text(&mut self, i: usize, text: &str) {
-        let Some(opt) = self.page().options.get(i).cloned() else {
+        let Some((sec, opt)) = self.opt_at(i) else {
             return;
         };
         match opt.store {
@@ -743,7 +1064,7 @@ impl State {
             }
             Store::Hook(HookField::Path) => self.hook_edit.path = text.to_owned(),
             Store::Hook(HookField::Command) => self.hook_edit.command = text.to_owned(),
-            Store::Git(key) => self.set_git(key, Some(text.to_owned())),
+            Store::Git(key) => self.set_git(sec, key, Some(text.to_owned())),
             Store::ProgPath(key) => {
                 let external = self.prog_is_external(key);
                 self.settings.set(key, join_prog(external, text));
@@ -777,7 +1098,7 @@ impl State {
     }
 
     fn edit_checked(&mut self, i: usize, checked: bool) {
-        let Some(opt) = self.page().options.get(i).cloned() else {
+        let Some((_, opt)) = self.opt_at(i) else {
             return;
         };
         match opt.store {
@@ -826,7 +1147,7 @@ impl State {
     }
 
     fn edit_tri(&mut self, i: usize, tri: i32) {
-        let Some(opt) = self.page().options.get(i).cloned() else {
+        let Some((sec, opt)) = self.opt_at(i) else {
             return;
         };
         let value = match tri {
@@ -835,7 +1156,7 @@ impl State {
             _ => None,
         };
         match opt.store {
-            Store::Git(key) => self.set_git(key, value.map(|b| b.to_string())),
+            Store::Git(key) => self.set_git(sec, key, value.map(|b| b.to_string())),
             Store::Remote(RemoteField::Prune) => {
                 self.remote.prune = value;
                 self.remote_changed(RemoteField::Prune);
@@ -845,7 +1166,7 @@ impl State {
     }
 
     fn edit_index(&mut self, i: usize, index: usize) {
-        let Some(opt) = self.page().options.get(i).cloned() else {
+        let Some((sec, opt)) = self.opt_at(i) else {
             return;
         };
         let value = match &opt.kind {
@@ -860,7 +1181,7 @@ impl State {
                 self.settings.set(key, value);
                 self.reg_dirty = true;
             }
-            Store::Git(key) => self.set_git(key, (!value.is_empty()).then_some(value)),
+            Store::Git(key) => self.set_git(sec, key, (!value.is_empty()).then_some(value)),
             Store::ProgMode(key) => {
                 self.prog_external.insert(key, index == 1);
                 let (_, path) = split_prog(&self.reg(key, ""));
@@ -975,13 +1296,22 @@ impl State {
     }
 
     fn edit_inherit(&mut self, i: usize, inherit: bool) {
-        let Some(Store::Git(key)) = self.page().options.get(i).map(|o| o.store.clone()) else {
+        let Some((
+            sec,
+            Opt {
+                store: Store::Git(key),
+                ..
+            },
+        )) = self.opt_at(i)
+        else {
             return;
         };
         let current = self
-            .git_page()
+            .git
+            .get(&sec)
             .and_then(|g| g.values.get(key).cloned().flatten());
         self.set_git(
+            sec,
             key,
             if inherit {
                 None
@@ -991,9 +1321,10 @@ impl State {
         );
     }
 
-    /// The `bugtraq.logregex` field of the current page.
-    fn logregex(&self) -> String {
-        self.git_page()
+    /// The `bugtraq.logregex` field of section `sec`.
+    fn logregex(&self, sec: usize) -> String {
+        self.git
+            .get(&sec)
             .and_then(|g| g.values.get("bugtraq.logregex").cloned().flatten())
             .unwrap_or_default()
     }
@@ -1011,52 +1342,11 @@ impl State {
         }
     }
 
-    fn set_git(&mut self, key: &'static str, value: Option<String>) {
-        if let Some(g) = self.git.get_mut(&self.current) {
+    fn set_git(&mut self, sec: usize, key: &'static str, value: Option<String>) {
+        if let Some(g) = self.git.get_mut(&sec) {
             g.values.insert(key, value);
             g.dirty.insert(key);
         }
-    }
-
-    fn edit_checklist(&mut self, i: usize, checked: bool) {
-        let Special::Checklist(ext) = self.page().special else {
-            return;
-        };
-        let Some((bit, _)) = settings_entries().get(i).cloned() else {
-            return;
-        };
-        let mask = self.menu_mask(ext);
-        self.set_menu_mask(ext, if checked { mask | bit } else { mask & !bit });
-    }
-
-    fn checklist_select_all(&mut self) {
-        let Special::Checklist(ext) = self.page().special else {
-            return;
-        };
-        let all: u64 = settings_entries().iter().fold(0, |m, (b, _)| m | b);
-        let mask = self.menu_mask(ext);
-        self.set_menu_mask(
-            ext,
-            if mask & all == all {
-                mask & !all
-            } else {
-                mask | all
-            },
-        );
-    }
-
-    fn checklist_restore(&mut self) {
-        let Special::Checklist(ext) = self.page().special else {
-            return;
-        };
-        self.set_menu_mask(
-            ext,
-            if ext {
-                bits::DEFAULT_EXT
-            } else {
-                bits::DEFAULT_TOP
-            },
-        );
     }
 
     /// The value an Advanced entry has now: the stored one, or the default.
@@ -1064,26 +1354,27 @@ impl State {
         self.settings.dword(e.name, e.default)
     }
 
-    /// Upstream's Advanced values, each stored or at its default.
+    /// The Advanced values KoopaGit reads, in upstream's order.
+    fn advanced_entries() -> impl Iterator<Item = &'static pages::AdvEntry> {
+        pages::ADVANCED.iter().filter(|e| e.read)
+    }
+
+    /// The shown Advanced values, each stored or at its default.
     fn advanced(&self) -> Vec<KvRow> {
-        pages::ADVANCED
-            .iter()
+        Self::advanced_entries()
             .map(|e| KvRow {
-                key: if e.read {
-                    e.name.into()
-                } else {
-                    format!("{}{}", e.name, pages::UNAVAILABLE).into()
-                },
+                key: e.name.into(),
                 value: e.show(self.advanced_value(e)).into(),
-                enabled: e.read,
+                enabled: true,
+                help: e.help.into(),
             })
             .collect()
     }
 
-    /// An edit of Advanced entry `i`: an empty text removes the value, a
-    /// valid one is stored when it differs from the current value.
+    /// An edit of shown Advanced value `i`: an empty text removes the value,
+    /// a valid one is stored when it differs from the current value.
     fn edit_advanced(&mut self, i: usize, text: &str) -> Result<(), String> {
-        let Some(e) = pages::ADVANCED.get(i) else {
+        let Some(e) = Self::advanced_entries().nth(i) else {
             return Ok(());
         };
         match e.parse(text.trim()) {
@@ -1370,7 +1661,8 @@ impl State {
             .unwrap_or_default()
     }
 
-    fn button(&mut self, action: Action) -> Result<(), String> {
+    /// Runs button `action` of section `sec`.
+    fn button(&mut self, sec: usize, action: Action) -> Result<(), String> {
         let open = |p: Option<PathBuf>| -> Result<(), String> {
             match p {
                 Some(p) => editor::open(&p).map_err(|e| format!("{}: {e}", p.display())),
@@ -1400,8 +1692,8 @@ impl State {
                 open(Some(path))
             }
             Action::BugtraqTest => {
-                if let Some(g) = self.git_page() {
-                    self.open_tester = Some(((self.current, g.scope), self.logregex()));
+                if let Some(g) = self.git.get(&sec) {
+                    self.open_tester = Some(((sec, g.scope), self.logregex(sec)));
                 }
                 Ok(())
             }
@@ -1423,8 +1715,7 @@ impl State {
                 Ok(())
             }
             Action::RestoreDefaults => {
-                let keys: Vec<&'static str> = self
-                    .page()
+                let keys: Vec<&'static str> = self.pages[sec]
                     .options
                     .iter()
                     .filter_map(|o| match (&o.kind, &o.store) {
@@ -1452,8 +1743,7 @@ impl State {
             Action::BrowseFile(key) => {
                 if let Some(p) = crate::pick::open_file("Browse", None, &[]) {
                     let v = p.to_string_lossy().into_owned();
-                    if self
-                        .page()
+                    if self.pages[sec]
                         .options
                         .iter()
                         .any(|o| o.store == Store::ProgPath(key))
@@ -1654,6 +1944,23 @@ fn sync_model<T: Clone + PartialEq + 'static>(model: &VecModel<T>, rows: Vec<T>)
 
 /// Runs the dialog. `repo` is the repository the launcher was started in, if any.
 pub fn run(repo: Option<&Repo>, settings: Settings, inv: &Invocation) -> DialogResult<i32> {
+    let dlg = open(repo, settings, inv)?;
+    crate::window::run(&dlg, crate::window::names::SETTINGS)?;
+    Ok(0)
+}
+
+/// Builds the dialog for `repo` on `/page:<page>` without running it, for tests.
+#[doc(hidden)]
+pub fn open_for_test(repo: Option<&Repo>, page: Option<&str>) -> DialogResult<SettingsDialog> {
+    let inv = match page {
+        Some(page) => Invocation::new("settings").with("page", page),
+        None => Invocation::new("settings"),
+    };
+    open(repo, Settings::default(), &inv)
+}
+
+/// Builds the dialog and wires its callbacks to the state.
+fn open(repo: Option<&Repo>, settings: Settings, inv: &Invocation) -> DialogResult<SettingsDialog> {
     let cfg = GitConfig::new(repo.map(Repo::workdir));
     let state = Rc::new(RefCell::new(State::new(
         repo,
@@ -1669,85 +1976,80 @@ pub fn run(repo: Option<&Repo>, settings: Settings, inv: &Invocation) -> DialogR
         }
         .into(),
     );
-    let tree: Vec<TreeRow> = state
-        .borrow()
-        .pages
-        .iter()
-        .map(|p| TreeRow {
-            label: p.label.into(),
-            depth: i32::from(p.depth),
-        })
-        .collect();
-    dlg.set_tree(ModelRc::new(VecModel::from(tree)));
+    let categories: Vec<SharedString> =
+        pages::categories().iter().map(|c| c.label.into()).collect();
+    dlg.set_categories(ModelRc::new(VecModel::from(categories)));
+    dlg.set_file_manager(pages::FILE_MANAGER_NAME.into());
+    dlg.set_context_menu_legend(pages::CONTEXT_MENU_LEGEND.into());
 
     let rows = Rc::new(VecModel::<OptRow>::default());
-    let checklist = Rc::new(VecModel::<CheckRow>::default());
+    let sections = Rc::new(VecModel::<SectionRow>::default());
+    let menu_rows = Rc::new(VecModel::<MenuRow>::default());
     let advanced = Rc::new(VecModel::<KvRow>::default());
     let remotes = Rc::new(VecModel::<SharedString>::default());
     dlg.set_rows(ModelRc::from(rows.clone()));
-    dlg.set_checklist(ModelRc::from(checklist.clone()));
+    dlg.set_sections(ModelRc::from(sections.clone()));
+    dlg.set_menu_rows(ModelRc::from(menu_rows.clone()));
+    let preview_top = Rc::new(VecModel::<SharedString>::default());
+    let preview_sub = Rc::new(VecModel::<SharedString>::default());
+    dlg.set_preview_top(ModelRc::from(preview_top.clone()));
+    dlg.set_preview_sub(ModelRc::from(preview_sub.clone()));
     dlg.set_advanced(ModelRc::from(advanced.clone()));
     dlg.set_remotes(ModelRc::from(remotes.clone()));
 
-    // Pushes the state into the UI. `full` re-creates page-level models.
+    // Pushes the state into the UI. `full` re-creates category-level models.
     let refresh: Rc<dyn Fn(bool)> = {
         let state = state.clone();
         let weak = dlg.as_weak();
-        let (rows, checklist, advanced, remotes) = (
+        let (rows, sections, menu_rows, advanced, remotes) = (
             rows.clone(),
-            checklist.clone(),
+            sections.clone(),
+            menu_rows.clone(),
             advanced.clone(),
             remotes.clone(),
         );
+        let (preview_top, preview_sub) = (preview_top.clone(), preview_sub.clone());
         Rc::new(move |full: bool| {
             let Some(d) = weak.upgrade() else { return };
             let st = state.borrow();
-            let page = st.page();
             if full {
-                d.set_page(st.current as i32);
-                d.set_page_title(page.label.into());
-                d.set_stub(page.special == Special::Stub);
+                let c = &pages::categories()[st.current];
+                // The cards are re-created only for another category, so a
+                // control in a card (the Remote list) keeps the focus.
+                if d.get_category() == st.current as i32 {
+                    sync_model(&sections, st.section_rows());
+                } else {
+                    sections.set_vec(st.section_rows());
+                }
+                d.set_category(st.current as i32);
+                d.set_category_title(c.label.into());
+                d.set_category_description(c.description.into());
                 rows.set_vec(st.rows());
             } else {
                 sync_model(&rows, st.rows());
             }
-            let ck = st.checklist();
-            d.set_show_checklist(!ck.is_empty());
-            if let Special::Checklist(ext) = page.special {
-                d.set_checklist_caption(
-                    if ext {
-                        "Hide the selected items in the context menu:"
-                    } else {
-                        "Show the selected items on the first level of the context menu:"
-                    }
-                    .into(),
-                );
-                d.set_checklist_note(
-                    if ext {
-                        "Checked items will be hidden in the context menu by default and will only be visible if the shift key is pressed while opening the context menu."
-                    } else {
-                        "Unchecked items will appear in the KoopaGit submenu, checked items directly in the main context menu."
-                    }
-                    .into(),
-                );
+            if st.special_section(Special::ContextMenu).is_some() {
+                sync_model(&menu_rows, st.menu_rows());
+                let (top, sub) = st.menu_preview(d.get_preview_shift());
+                let strings = |v: Vec<String>| -> Vec<SharedString> {
+                    v.into_iter().map(Into::into).collect()
+                };
+                sync_model(&preview_top, strings(top));
+                sync_model(&preview_sub, strings(sub));
             }
-            sync_model(&checklist, ck);
-            d.set_show_advanced(page.special == Special::Advanced);
-            if page.special == Special::Advanced {
+            if st.special_section(Special::Advanced).is_some() {
                 sync_model(&advanced, st.advanced());
             }
-            let hooks_page = page.special == Special::Hooks;
-            d.set_show_remotes(page.special == Special::Remote || hooks_page);
-            let (names, selected): (Vec<SharedString>, Option<usize>) = if hooks_page {
+            let hooks = st.special_section(Special::Hooks).is_some();
+            d.set_show_remotes(hooks || st.special_section(Special::Remote).is_some());
+            let (names, selected): (Vec<SharedString>, Option<usize>) = if hooks {
                 d.set_side_caption("Hook Scripts:".into());
-                d.set_side_width(200.0);
                 (
                     st.hooks.iter().map(|h| hook_label(h).into()).collect(),
                     st.hook_selected,
                 )
             } else {
                 d.set_side_caption("Remote:".into());
-                d.set_side_width(160.0);
                 (
                     st.remote.list.iter().map(|r| r.as_str().into()).collect(),
                     st.remote.selected,
@@ -1851,6 +2153,30 @@ pub fn run(repo: Option<&Repo>, settings: Settings, inv: &Invocation) -> DialogR
         })
     };
     refresh(true);
+    // Opened with `/page:`: scroll to that section once its card exists.
+    let _jump_timer = {
+        let st = state.borrow();
+        let section = st
+            .sections(st.current)
+            .iter()
+            .position(|p| *p == st.opened)
+            .unwrap_or(0) as i32;
+        dlg.set_current_section(section);
+        let weak = dlg.as_weak();
+        let timer = slint::Timer::default();
+        if section > 0 {
+            timer.start(
+                slint::TimerMode::SingleShot,
+                std::time::Duration::from_millis(50),
+                move || {
+                    if let Some(d) = weak.upgrade() {
+                        d.invoke_jump_to_section(section);
+                    }
+                },
+            );
+        }
+        timer
+    };
 
     macro_rules! on {
         ($setter:ident, |$st:ident $(, $arg:ident : $ty:ty)*| $body:block, $full:expr) => {{
@@ -1868,10 +2194,54 @@ pub fn run(repo: Option<&Repo>, settings: Settings, inv: &Invocation) -> DialogR
         }};
     }
 
+    // Search: each change of the text lists the results; choosing one opens
+    // its category, then scrolls to it once the new cards exist.
+    let results = Rc::new(VecModel::<ResultRow>::default());
+    dlg.set_results(ModelRc::from(results.clone()));
+    {
+        let (state, weak, results) = (state.clone(), dlg.as_weak(), results.clone());
+        dlg.on_search_edited(move |text| {
+            let Some(d) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            results.set_vec(st.search(text.as_str()));
+            d.set_result_summary(st.result_summary(text.as_str()).into());
+            d.set_result_index(st.first_result());
+        });
+    }
+    {
+        let (state, weak) = (state.clone(), dlg.as_weak());
+        dlg.on_result_moved(move |dir| {
+            let Some(d) = weak.upgrade() else { return };
+            d.set_result_index(state.borrow().step_result(d.get_result_index(), dir));
+        });
+    }
+    {
+        let (state, weak, refresh, results) = (
+            state.clone(),
+            dlg.as_weak(),
+            refresh.clone(),
+            results.clone(),
+        );
+        dlg.on_result_chosen(move |i| {
+            let Some(d) = weak.upgrade() else { return };
+            let jump = state.borrow_mut().choose(i.max(0) as usize);
+            let Some(jump) = jump else { return };
+            d.set_search_text("".into());
+            results.set_vec(Vec::new());
+            d.set_result_index(-1);
+            refresh(true);
+            let weak = d.as_weak();
+            slint::Timer::single_shot(std::time::Duration::from_millis(50), move || {
+                if let Some(d) = weak.upgrade() {
+                    d.invoke_open_result(jump.kind, jump.index, jump.focus);
+                }
+            });
+        });
+    }
     on!(
-        on_page_selected,
+        on_category_selected,
         |st, i: i32| {
-            st.show_page(i.max(0) as usize);
+            st.show_category(i.max(0) as usize);
             Ok(())
         },
         true
@@ -1919,10 +2289,21 @@ pub fn run(repo: Option<&Repo>, settings: Settings, inv: &Invocation) -> DialogR
     on!(
         on_opt_button,
         |st, i: i32| {
-            let kind = st.page().options.get(i as usize).map(|o| o.kind.clone());
-            match kind {
-                Some(Kind::Button(a)) => st.button(a),
-                Some(Kind::Clear(t)) => st.clear(t),
+            match st.opt_at(i.max(0) as usize) {
+                Some((
+                    sec,
+                    Opt {
+                        kind: Kind::Button(a),
+                        ..
+                    },
+                )) => st.button(sec, a),
+                Some((
+                    _,
+                    Opt {
+                        kind: Kind::Clear(t),
+                        ..
+                    },
+                )) => st.clear(t),
                 _ => Ok(()),
             }
         },
@@ -1958,25 +2339,27 @@ pub fn run(repo: Option<&Repo>, settings: Settings, inv: &Invocation) -> DialogR
         timer
     };
     on!(
-        on_checklist_toggled,
+        on_menu_top_toggled,
         |st, i: i32, c: bool| {
-            st.edit_checklist(i as usize, c);
+            st.menu_toggle(i.max(0) as usize, false, c);
             Ok(())
         },
         false
     );
     on!(
-        on_checklist_select_all,
-        |st| {
-            st.checklist_select_all();
+        on_menu_shift_toggled,
+        |st, i: i32, c: bool| {
+            st.menu_toggle(i.max(0) as usize, true, c);
             Ok(())
         },
         false
     );
+    // The Shift box of the preview is not saved: the refresh reads it.
+    on!(on_menu_preview_shift, |_st, _shift: bool| { Ok(()) }, false);
     on!(
-        on_checklist_restore_default,
+        on_menu_restore_default,
         |st| {
-            st.checklist_restore();
+            st.menu_restore();
             Ok(())
         },
         false
@@ -1984,9 +2367,8 @@ pub fn run(repo: Option<&Repo>, settings: Settings, inv: &Invocation) -> DialogR
     on!(
         on_scope_changed,
         |st, i: i32| {
-            let page = st.current;
-            if let Some(g) = st.git.get(&page) {
-                let scope = scope_list(g.honor_project)[i.max(0) as usize];
+            if let Some(page) = st.config_section() {
+                let scope = scope_list(st.git[&page].honor_project)[i.max(0) as usize];
                 st.set_scope(page, scope);
             }
             Ok(())
@@ -1996,9 +2378,8 @@ pub fn run(repo: Option<&Repo>, settings: Settings, inv: &Invocation) -> DialogR
     on!(
         on_save_to_changed,
         |st, i: i32| {
-            let page = st.current;
-            if let Some(g) = st.git.get(&page) {
-                let targets = st.save_to_list(g.honor_project);
+            if let Some(page) = st.config_section() {
+                let targets = st.save_to_list(st.git[&page].honor_project);
                 if let Some(t) = targets.get(i.max(0) as usize).copied() {
                     st.git.get_mut(&page).expect("page").save_to = t;
                 }
@@ -2010,7 +2391,7 @@ pub fn run(repo: Option<&Repo>, settings: Settings, inv: &Invocation) -> DialogR
     on!(
         on_remote_selected,
         |st, i: i32| {
-            if st.page().special == Special::Hooks {
+            if st.special_section(Special::Hooks).is_some() {
                 st.select_hook(Some(i.max(0) as usize));
             } else {
                 st.select_remote(Some(i.max(0) as usize));
@@ -2100,8 +2481,7 @@ pub fn run(repo: Option<&Repo>, settings: Settings, inv: &Invocation) -> DialogR
         });
     }
 
-    crate::window::run(&dlg, crate::window::names::SETTINGS)?;
-    Ok(0)
+    Ok(dlg)
 }
 
 #[cfg(test)]
@@ -2123,17 +2503,26 @@ mod tests {
         State::new(repo.as_ref(), settings, cfg, None)
     }
 
+    /// Shows the category of the section `/page:<id>` opens.
     fn goto(st: &mut State, id: &str) {
-        let i = st.pages.iter().position(|p| p.id == id).unwrap();
+        let i = pages::default_page(&st.pages, Some(id), st.in_repo);
+        assert!(
+            st.pages[i].id == id || st.pages[i].aliases.contains(&id),
+            "{id}"
+        );
         st.show_page(i);
     }
 
+    /// The first row of the current category with `label`.
     fn row_index(st: &State, label: &str) -> usize {
-        st.page()
-            .options
+        st.rows()
             .iter()
-            .position(|o| o.label == label)
+            .position(|r| r.label == label)
             .unwrap_or_else(|| panic!("{label}"))
+    }
+
+    fn section(st: &State, id: &str) -> usize {
+        st.pages.iter().position(|p| p.id == id).unwrap()
     }
 
     #[test]
@@ -2150,7 +2539,8 @@ mod tests {
     fn registry_pages_round_trip() {
         let dir = tempfile::tempdir().unwrap();
         let mut st = state(&dir, false);
-        assert_eq!(st.page().id, "main");
+        assert_eq!(st.pages[st.opened].id, "main");
+        assert_eq!(st.current, 0);
         goto(&mut st, "dialog2");
         let i = row_index(&st, "Sort tag list in reversed order");
         assert!(!st.rows()[i].checked);
@@ -2158,12 +2548,7 @@ mod tests {
         let i = row_index(&st, "Autoclose Git.exe dialog:");
         st.edit_index(i, 2);
         goto(&mut st, "overlay");
-        let radio = st
-            .page()
-            .options
-            .iter()
-            .position(|o| matches!(o.kind, Kind::Radio { .. }))
-            .unwrap();
+        let radio = st.rows().iter().position(|r| r.kind == 8).unwrap();
         assert_eq!(st.rows()[radio].index, 0);
         st.edit_index(radio, 3); // None -> CacheType 0
         let uam = row_index(&st, "Unversioned files mark parent folder as modified");
@@ -2181,30 +2566,255 @@ mod tests {
     }
 
     #[test]
-    fn context_menu_masks() {
+    fn context_menu_table() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut st = state(&dir, false);
+        goto(&mut st, "extmenu");
+        assert_eq!(
+            st.pages[st.special_section(Special::ContextMenu).unwrap()].id,
+            "look"
+        );
+        let rows = st.menu_rows();
+        assert_eq!(rows.len(), settings_entries().len());
+        let log = rows.iter().position(|c| c.label == "Show log").unwrap();
+        let sync = rows.iter().position(|c| c.label == "Sync...").unwrap();
+        let apply = rows.iter().position(|c| c.label == "Stash Apply").unwrap();
+        assert!(rows[sync].top && !rows[log].top);
+        assert!(rows[apply].shift && !rows[log].shift);
+        assert!(!rows[log].help.is_empty());
+        st.menu_toggle(log, false, true);
+        st.menu_toggle(log, true, true);
+        st.menu_toggle(apply, true, false);
+        assert_eq!(st.menu_mask(false), bits::DEFAULT_TOP | bits::LOG);
+        assert_eq!(
+            st.menu_mask(true),
+            (bits::DEFAULT_EXT | bits::LOG) & !bits::STASH_APPLY
+        );
+        st.menu_restore();
+        assert_eq!(st.menu_mask(false), bits::DEFAULT_TOP);
+        assert_eq!(st.menu_mask(true), bits::DEFAULT_EXT);
+        st.menu_toggle(log, false, true);
+        st.menu_toggle(log, true, true);
+        st.apply().unwrap();
+        let file = Settings::load(&dir.path().join("settings.ini")).unwrap();
+        let both = |lo, hi| u64::from(file.dword(lo, 0)) | (u64::from(file.dword(hi, 0)) << 32);
+        assert_eq!(
+            both(keys::CONTEXT_MENU_ENTRIES, keys::CONTEXT_MENU_ENTRIES_HIGH),
+            bits::DEFAULT_TOP | bits::LOG
+        );
+        assert_eq!(
+            both(
+                keys::CONTEXT_MENU_EXT_ENTRIES_LOW,
+                keys::CONTEXT_MENU_EXT_ENTRIES_HIGH
+            ),
+            bits::DEFAULT_EXT | bits::LOG
+        );
+        // The second card holds the Context Menu page's other options.
+        assert!(
+            st.rows()
+                .iter()
+                .any(|r| r.label == "Hide Menus for unversioned paths")
+        );
+    }
+
+    #[test]
+    fn context_menu_preview_follows_the_unsaved_masks() {
         let dir = tempfile::tempdir().unwrap();
         let mut st = state(&dir, false);
         goto(&mut st, "look");
-        let ck = st.checklist();
-        let log = ck.iter().position(|c| c.label == "Show log").unwrap();
-        let sync = ck.iter().position(|c| c.label == "Sync...").unwrap();
-        assert!(ck[sync].checked && !ck[log].checked);
-        st.edit_checklist(log, true);
-        assert_eq!(st.menu_mask(false), bits::DEFAULT_TOP | bits::LOG);
-        st.checklist_restore();
-        assert_eq!(st.menu_mask(false), bits::DEFAULT_TOP);
-        goto(&mut st, "extmenu");
-        st.checklist_select_all();
-        st.checklist_select_all();
-        assert_eq!(st.menu_mask(true) & bits::STASH_APPLY, 0);
+        let row = |st: &State, label: &str| {
+            st.menu_rows()
+                .iter()
+                .position(|r| r.label == label)
+                .unwrap_or_else(|| panic!("{label}"))
+        };
+        let (top, sub) = st.menu_preview(false);
+        // Commit is top level by default; Show log is in the submenu.
+        assert!(top.iter().any(|l| l.starts_with("Git Commit")), "{top:?}");
+        assert!(sub.iter().any(|l| l == "Show log"), "{sub:?}");
+        assert!(top.iter().chain(&sub).all(|l| !l.contains('&')));
+        // Separators are empty strings, never first or last in the submenu.
+        assert!(sub.iter().any(String::is_empty));
+        assert!(!sub.first().unwrap().is_empty() && !sub.last().unwrap().is_empty());
+
+        // Pull needs a folder, so the sample file never shows it.
+        assert!(!top.iter().chain(&sub).any(|l| l.ends_with("Pull...")));
+
+        let log = row(&st, "Show log");
+        st.menu_toggle(log, false, true);
+        let (top, sub) = st.menu_preview(false);
+        assert!(top.iter().any(|l| l == "Git Show log"), "{top:?}");
+        assert!(!sub.iter().any(|l| l == "Show log"));
+
+        let diff = row(&st, "Diff");
+        st.menu_toggle(diff, true, true);
+        let (top, sub) = st.menu_preview(false);
+        assert!(!top.iter().chain(&sub).any(|l| l.ends_with("Diff")));
+        let (top, sub) = st.menu_preview(true);
+        assert!(sub.iter().any(|l| l == "Diff"), "{top:?} {sub:?}");
+
+        st.menu_restore();
+        let (top, sub) = st.menu_preview(false);
+        assert!(!top.iter().any(|l| l == "Git Show log"));
+        assert!(sub.iter().any(|l| l == "Show log") && sub.iter().any(|l| l == "Diff"));
+    }
+
+    #[test]
+    fn choosing_a_search_result_opens_its_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut st = state(&dir, true);
+        assert_eq!(st.pages[st.opened].id, "gitconfig");
+
+        // An option: its category opens, and the jump names its row.
+        let rows = st.search("gravatar url");
+        assert!(rows[0].available);
+        assert_eq!(rows[0].location.as_str(), "Log › Avatars");
+        assert_eq!(
+            st.result_summary("gravatar url "),
+            "1 setting matches \u{201c}gravatar url\u{201d}."
+        );
+        assert_eq!(st.first_result(), 0);
+        let jump = st.choose(0).unwrap();
+        assert_eq!(pages::categories()[st.current].label, "Log");
+        assert_eq!(jump.kind, 2);
+        assert_eq!(st.rows()[jump.index as usize].label, "Gravatar URL:");
+        assert!(st.hits.is_empty());
+
+        // A section: its index in the category and its first control.
+        st.search("describe");
+        let i = st
+            .hits
+            .iter()
+            .position(|h| {
+                st.index[h.entry].target == search::Target::Section(section(&st, "describe"))
+            })
+            .unwrap();
+        let jump = st.choose(i).unwrap();
+        assert_eq!(jump.kind, 1);
+        assert_eq!(st.section_rows()[jump.index as usize].title, "Describe");
+        let first = &st.rows()[jump.focus as usize];
+        assert_eq!(st.section_rows()[first.section as usize].title, "Describe");
+
+        // The context menu and Advanced sections focus their first check box
+        // and their first value.
+        for (text, special, kind) in [
+            ("context menu", Special::ContextMenu, 5),
+            ("advanced", Special::Advanced, 6),
+        ] {
+            st.search(text);
+            let p = st.pages.iter().position(|x| x.special == special).unwrap();
+            let i = st
+                .hits
+                .iter()
+                .position(|h| st.index[h.entry].target == search::Target::Section(p))
+                .unwrap();
+            let jump = st.choose(i).unwrap();
+            assert_eq!(jump.kind, kind, "{text}");
+            assert_eq!(st.sections(st.current)[jump.index as usize], p, "{text}");
+        }
+
+        // A context menu entry and an Advanced value.
+        st.search("stash apply");
+        let i = st
+            .hits
+            .iter()
+            .position(|h| matches!(st.index[h.entry].target, search::Target::MenuEntry(_)))
+            .unwrap();
+        let jump = st.choose(i).unwrap();
+        assert_eq!(jump.kind, 3);
+        assert_eq!(st.menu_rows()[jump.index as usize].label, "Stash Apply");
+        st.search("restore default");
+        let i = st
+            .hits
+            .iter()
+            .position(|h| st.index[h.entry].target == search::Target::MenuRestore)
+            .unwrap();
+        st.show_category(0);
+        let jump = st.choose(i).unwrap();
+        assert_eq!(jump.kind, 7);
+        assert!(st.special_section(Special::ContextMenu).is_some());
+        st.search("NumDiffWarning");
+        let jump = st.choose(0).unwrap();
+        assert_eq!(jump.kind, 4);
+        assert_eq!(st.advanced()[jump.index as usize].key, "NumDiffWarning");
+
+        // What KoopaGit does not have cannot be chosen, and the arrows skip it.
+        let rows = st.search("credential");
+        let cred = rows.iter().position(|r| !r.available).unwrap();
+        assert!(st.choose(cred).is_none());
+        let first = st.first_result();
+        assert!(first >= 0 && st.choosable(first as usize));
+        let next = st.step_result(cred as i32 - 1, 1);
+        assert_ne!(next, cred as i32);
+        assert!(st.search("zzzqqq").is_empty());
+        assert_eq!(st.first_result(), -1);
+        assert_eq!(
+            st.result_summary("zzzqqq"),
+            "No settings match \u{201c}zzzqqq\u{201d}."
+        );
+    }
+
+    #[test]
+    fn styled_results_escape_markdown_and_mark_matches() {
+        let s = styled("Log *a* [b]", std::slice::from_ref(&(0..3)), true, "#000");
+        assert_eq!(
+            s,
+            "**<font color=\"#000\"><u>Log</u></font> \\*a\\* \\[b\\]**"
+        );
+        assert!(slint::StyledText::from_markdown(&s).is_ok());
+        let s = styled(
+            "Gravatar URL:",
+            std::slice::from_ref(&(4..8)),
+            false,
+            "#000",
+        );
+        assert!(slint::StyledText::from_markdown(&s).is_ok());
+    }
+
+    #[test]
+    fn rows_span_the_category_and_edit_the_right_section() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut st = state(&dir, false);
+        goto(&mut st, "avatars");
+        let names: Vec<String> = st
+            .section_rows()
+            .iter()
+            .map(|r| r.title.to_string())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "Commit list",
+                "Avatars",
+                "Describe",
+                "Graph colours",
+                "Revision graph colours"
+            ]
+        );
+        let rows = st.rows();
+        let gravatar = row_index(&st, "Enable Gravatar");
+        assert_eq!(rows[gravatar].section, 1);
+        assert!(!rows[gravatar].help.is_empty());
+        st.edit_checked(gravatar, true);
+        let size = row_index(&st, "Abbreviated size");
+        assert_eq!(rows[size].section, 2);
+        st.edit_text(size, "12");
+        assert!(st.settings.bool("EnableGravatar", false));
+        assert_eq!(st.settings.dword("DescribeAbbreviatedSize", 7), 12);
+        // Switching the category keeps unsaved edits.
+        goto(&mut st, "main");
+        goto(&mut st, "dialog");
+        assert!(st.rows()[gravatar].checked);
+        assert!(st.dirty());
     }
 
     #[test]
     fn git_page_scopes_inherit_and_save() {
         let dir = tempfile::tempdir().unwrap();
         let mut st = state(&dir, true);
-        assert_eq!(st.page().id, "gitconfig");
-        let g = &st.git[&st.current];
+        let page = st.config_section().unwrap();
+        assert_eq!(st.pages[page].id, "gitconfig");
+        let g = &st.git[&page];
         assert_eq!(g.scope, ConfigScope::Effective);
         let name = row_index(&st, "Name:");
         let rows = st.rows();
@@ -2213,7 +2823,6 @@ mod tests {
         let quote = row_index(&st, "QuotePath");
         assert_eq!(rows[quote].tri, 1, "unset quotepath shows git's default");
 
-        let page = st.current;
         st.set_scope(page, ConfigScope::Local);
         assert!(st.rows()[name].inherited);
         st.edit_inherit(name, false);
@@ -2262,7 +2871,7 @@ mod tests {
         let settings = Settings::load(&dir.path().join("settings.ini")).unwrap();
         let repo = Repo::discover(&wt).unwrap();
         let mut st = State::new(Some(&repo), settings, cfg.clone(), Some("main"));
-        assert_eq!(st.page().id, "main");
+        assert_eq!(st.pages[st.opened].id, "main");
         assert!(st.git.values().all(|g| !g.filled));
         assert!(
             st.config.is_empty(),
@@ -2270,9 +2879,12 @@ mod tests {
         );
         assert!(st.remote.list.is_empty() && !st.remotes_loaded);
 
+        // The remote list is read when the Git category first shows.
+        cfg.run_git(&gitconfig::remote_add("origin", "/srv/x"))
+            .unwrap();
         // No identity: the Git page starts on the Global level.
         goto(&mut st, "gitconfig");
-        let g = &st.git[&st.current];
+        let g = &st.git[&section(&st, "gitconfig")];
         assert!(g.filled);
         assert_eq!(g.scope, ConfigScope::Global);
         for page in 0..st.pages.len() {
@@ -2294,8 +2906,6 @@ mod tests {
             }
         }
 
-        cfg.run_git(&gitconfig::remote_add("origin", "/srv/x"))
-            .unwrap();
         goto(&mut st, "gitremote");
         assert_eq!(st.remote.list, ["origin"]);
         st.select_remote(Some(0));
@@ -2335,7 +2945,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut st = state(&dir, true);
         assert!(!st.config.is_empty());
-        let page = st.current;
+        let page = st.config_section().unwrap();
         st.set_scope(page, ConfigScope::Local);
         let name = row_index(&st, "Name:");
         st.edit_inherit(name, false);
@@ -2390,6 +3000,7 @@ mod tests {
             .run_git(&gitconfig::remote_add("origin", "/srv/a"))
             .unwrap();
         goto(&mut st, "gitremote");
+        st.reload_remotes(None);
         st.select_remote(Some(0));
         // Another writer changes the remote behind the dialog's back.
         st.cfg
@@ -2449,6 +3060,7 @@ mod tests {
             .run_git(&gitconfig::remote_add("origin", "/srv/a"))
             .unwrap();
         goto(&mut st, "gitremote");
+        st.reload_remotes(None);
         st.remote.name = "fork".into();
         st.remote.url = "/x".into();
         st.settings.set(TAG_OPT_DECISION, 6);
@@ -2479,26 +3091,29 @@ mod tests {
     }
 
     #[test]
-    fn advanced_lists_upstreams_values() {
+    fn advanced_lists_the_values_koopagit_reads() {
         let dir = tempfile::tempdir().unwrap();
         let mut st = state(&dir, false);
         goto(&mut st, "advanced");
         let rows = st.advanced();
-        assert_eq!(rows.len(), 52);
-        let at = |name: &str| pages::ADVANCED.iter().position(|e| e.name == name).unwrap();
+        let names: Vec<&str> = rows.iter().map(|r| r.key.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "FetchVerbose",
+                "LogIncludeWorkingTreeChanges",
+                "NamedRemoteFetchAll",
+                "NumDiffWarning",
+                "ShellMenuAccelerators",
+                "ShortHashLengthForHyperLinkInLogMessage"
+            ]
+        );
+        assert!(rows.iter().all(|r| !r.help.is_empty()));
+        let at = |name: &str| names.iter().position(|n| *n == name).unwrap();
         let row = |st: &State, name: &str| st.advanced()[at(name)].clone();
         // Never stored: the default shows.
-        let r = row(&st, "NamedRemoteFetchAll");
-        assert_eq!(
-            (r.key.as_str(), r.value.as_str()),
-            ("NamedRemoteFetchAll", "true")
-        );
-        assert!(r.enabled);
+        assert_eq!(row(&st, "NamedRemoteFetchAll").value.as_str(), "true");
         assert_eq!(row(&st, "NumDiffWarning").value.as_str(), "10");
-        let off = row(&st, "CacheSave");
-        assert!(!off.enabled);
-        assert_eq!(off.key.as_str(), "CacheSave (not available in KoopaGit)");
-        assert!(!row(&st, "VersionCheck").enabled);
 
         // A value equal to the current one is not stored.
         st.edit_advanced(at("FetchVerbose"), "true").unwrap();
@@ -2570,13 +3185,14 @@ mod tests {
         goto(&mut st, "bugtraqconfig");
         let test = row_index(&st, "Test");
         assert!(!st.rows()[test].enabled, "Effective is read-only");
-        let page = st.current;
+        let page = st.config_section().unwrap();
+        assert_eq!(st.pages[page].id, "bugtraqconfig");
         st.set_scope(page, ConfigScope::Local);
         assert!(!st.rows()[test].enabled, "logregex inherits");
         let re = row_index(&st, "bugtraq.logregex");
         st.edit_inherit(re, false);
         assert!(st.rows()[test].enabled);
-        st.button(Action::BugtraqTest).unwrap();
+        st.button(page, Action::BugtraqTest).unwrap();
         let (target, value) = st.open_tester.take().unwrap();
         assert_eq!((target, value.as_str()), ((page, ConfigScope::Local), ""));
         // OK lands on the page and level Test was clicked on, not on the one shown.
@@ -2619,48 +3235,34 @@ mod tests {
     }
 
     #[test]
-    fn unavailable_rows_are_disabled_and_marked() {
+    fn unavailable_options_are_not_shown() {
         let dir = tempfile::tempdir().unwrap();
         let mut st = state(&dir, true);
-        goto(&mut st, "dialog2");
-        for label in [
-            "Disable sounds",
+        for c in 0..pages::categories().len() {
+            st.show_category(c);
+            for (p, o) in st.row_map() {
+                assert!(!st.pages[p].options[o].unavailable, "{}", st.pages[p].id);
+            }
+        }
+        goto(&mut st, "commitdlg");
+        let labels: Vec<String> = st.rows().iter().map(|r| r.label.to_string()).collect();
+        for hidden in [
             "Use auto-completion of file paths and keywords",
             "Timeout in seconds to stop the auto-completion parsing",
-            "Hide unchanged refs in Ref Compare List",
+            "Language:",
+            "Overlay Icon:",
         ] {
-            let row = &st.rows()[row_index(&st, label)];
-            assert!(!row.enabled, "{label}");
-            assert_eq!(
-                row.label.as_str(),
-                format!("{label} (not available in KoopaGit)")
-            );
+            assert!(!labels.contains(&hidden.to_owned()), "{hidden}");
         }
-        let sync = &st.rows()[row_index(&st, "Randomize Sync Dialog startup position")];
-        assert!(sync.enabled);
-        assert_eq!(
-            sync.label.as_str(),
-            "Randomize Sync Dialog startup position"
-        );
-        goto(&mut st, "main");
-        let row = &st.rows()[row_index(&st, "Automatically check for newer versions every week")];
-        assert!(!row.enabled);
-        goto(&mut st, "dialog3");
-        let page = st.current;
-        st.set_scope(page, ConfigScope::Local);
-        for label in ["Language:", "Overlay Icon:"] {
-            assert!(!st.rows()[row_index(&st, label)].enabled, "{label}");
-        }
-        assert!(
-            st.rows()[row_index(&st, "Overlay Icon:")]
-                .label
-                .ends_with(" (not available in KoopaGit)")
-        );
+        assert!(labels.contains(&"Select items automatically".to_owned()));
+        goto(&mut st, "dialog2");
+        let labels: Vec<String> = st.rows().iter().map(|r| r.label.to_string()).collect();
+        assert!(!labels.contains(&"Disable sounds".to_owned()));
+        assert!(labels.contains(&"Randomize Sync Dialog startup position".to_owned()));
         goto(&mut st, "save");
-        let auth = &st.rows()[row_index(&st, "Authentication data")];
         assert_eq!(
-            auth.label.ends_with(" (not available in KoopaGit)"),
-            !cfg!(windows)
+            st.rows().iter().any(|r| r.label == "Authentication data"),
+            cfg!(windows)
         );
         let log_cache = &st.rows()[row_index(&st, "Log messages (Show log dialog)")];
         assert!(!log_cache.enabled);
@@ -2668,32 +3270,45 @@ mod tests {
     }
 
     #[test]
-    fn restore_default_resets_the_marked_rows() {
+    fn restore_default_resets_its_own_section() {
         let dir = tempfile::tempdir().unwrap();
         let mut st = state(&dir, false);
         goto(&mut st, "color1");
-        let local = row_index(&st, "Use local branch color for current branch");
-        st.edit_checked(local, true);
         st.edit_checked(row_index(&st, "Dark theme"), true);
         st.edit_text(row_index(&st, "added files"), "#123456");
-        st.button(Action::RestoreDefaults).unwrap();
-        assert_eq!(
-            st.settings
-                .get(r"TortoiseProc\Graph\RevGraphUseLocalForCur"),
-            None
-        );
-        assert_eq!(st.settings.get(r"Colors\Added"), None);
-        assert!(st.settings.bool("DarkTheme", false), "Dark theme stays");
-        assert!(!st.rows()[local].checked);
-
-        goto(&mut st, "color3");
+        goto(&mut st, "revgraph");
+        let local = row_index(&st, "Use local branch color for current branch");
+        st.edit_checked(local, true);
+        st.edit_text(row_index(&st, "Note node"), "#123456");
         let width = row_index(&st, "Line width");
         let node = row_index(&st, "Node size");
         st.edit_text(width, "5");
         st.edit_text(node, "3");
-        st.button(Action::RestoreDefaults).unwrap();
+        st.edit_text(row_index(&st, "Tag"), "#654321");
+        st.edit_text(row_index(&st, "LINE2"), "#654321");
+
+        // Graph colours: Colors 2 and Colors 3 together.
+        st.button(section(&st, "color2"), Action::RestoreDefaults)
+            .unwrap();
+        assert_eq!(st.settings.get(r"Colors\Tag"), None);
+        assert_eq!(st.settings.get(r"Colors\BranchLine2"), None);
         assert_eq!(st.rows()[width].text.as_str(), "2");
         assert_eq!(st.rows()[node].text.as_str(), "10");
+        assert!(st.settings.get(r"Colors\NoteNode").is_some());
+        assert!(st.settings.get(r"Colors\Added").is_some());
+
+        // Revision graph colours: its colours and its option.
+        st.button(section(&st, "revgraph"), Action::RestoreDefaults)
+            .unwrap();
+        assert_eq!(st.settings.get(r"Colors\NoteNode"), None);
+        assert!(!st.rows()[local].checked);
+        assert!(st.settings.get(r"Colors\Added").is_some());
+
+        // File status colours: not "Dark theme".
+        st.button(section(&st, "color1"), Action::RestoreDefaults)
+            .unwrap();
+        assert_eq!(st.settings.get(r"Colors\Added"), None);
+        assert!(st.settings.bool("DarkTheme", false), "Dark theme stays");
         st.apply().unwrap();
         let file = Settings::load(&dir.path().join("settings.ini")).unwrap();
         assert_eq!(file.get(r"TortoiseProc\Graph\LogLineWidth"), None);

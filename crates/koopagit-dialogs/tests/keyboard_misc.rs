@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use common::*;
 use koopagit_dialogs::*;
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 /// Records the last int a callback received (-1 = never called).
 fn last_int() -> (Rc<Cell<i32>>, impl Fn(i32) + 'static) {
@@ -630,15 +630,7 @@ fn first_start_wizard_keys() {
 
 fn settings_dialog() -> SettingsDialog {
     let dlg = SettingsDialog::new().unwrap();
-    let tree: Vec<TreeRow> = ["General", "Dialogs 1", "Git", "Remote"]
-        .iter()
-        .enumerate()
-        .map(|(i, l)| TreeRow {
-            label: (*l).into(),
-            depth: (i == 3) as i32,
-        })
-        .collect();
-    dlg.set_tree(ModelRc::new(VecModel::from(tree)));
+    dlg.set_categories(strings(&["General", "File manager", "Log", "Git"]));
     dlg
 }
 
@@ -666,47 +658,84 @@ fn settings_ok_cancel_apply() {
     assert_eq!(apply.get(), 1);
 }
 
+/// Alt+A is Apply with the context menu section shown: "Select/deselect
+/// all" is gone (#204).
 #[test]
-fn settings_page_navigation() {
+fn settings_alt_a_is_apply_on_the_context_menu() {
     init();
     let dlg = settings_dialog();
-    let (page, on_page) = last_int();
-    dlg.on_page_selected(on_page);
-    dlg.set_page(1);
+    enable_access_keys!(dlg);
+    let (apply, on_apply) = counter();
+    dlg.on_apply(on_apply);
+    dlg.set_category(1);
+    dlg.set_sections(ModelRc::new(VecModel::from(vec![SectionRow {
+        title: "Context menu".into(),
+        description: "".into(),
+        kind: 3,
+    }])));
+    dlg.set_menu_rows(ModelRc::new(VecModel::from(vec![MenuRow {
+        label: "Pull...".into(),
+        help: "Pulls".into(),
+        top: false,
+        shift: false,
+    }])));
+    dlg.set_apply_enabled(true);
+    dlg.show().unwrap();
+    alt(dlg.window(), "a");
+    assert_eq!(apply.get(), 1);
+}
+
+#[test]
+fn settings_category_navigation() {
+    init();
+    let dlg = settings_dialog();
+    let (cat, on_cat) = last_int();
+    dlg.on_category_selected(on_cat);
+    dlg.set_category(1);
     dlg.show().unwrap();
     ctrl(dlg.window(), K::Tab);
-    assert_eq!(page.get(), 2);
+    assert_eq!(cat.get(), 2);
     chord(dlg.window(), [K::Control, K::Shift], K::Tab);
-    assert_eq!(page.get(), 0);
+    assert_eq!(cat.get(), 0);
     ctrl(dlg.window(), K::PageDown);
-    assert_eq!(page.get(), 2);
+    assert_eq!(cat.get(), 2);
     ctrl(dlg.window(), K::PageUp);
-    assert_eq!(page.get(), 0);
+    assert_eq!(cat.get(), 0);
     // Cycling at both ends.
-    dlg.set_page(3);
+    dlg.set_category(3);
     ctrl(dlg.window(), K::Tab);
-    assert_eq!(page.get(), 0);
-    dlg.set_page(0);
+    assert_eq!(cat.get(), 0);
+    dlg.set_category(0);
     ctrl(dlg.window(), K::PageUp);
-    assert_eq!(page.get(), 3);
-    // The page tree has the focus: arrows move between pages.
-    dlg.set_page(1);
+    assert_eq!(cat.get(), 3);
+    // The category list has the focus: arrows move between categories.
+    dlg.set_category(1);
     press(dlg.window(), K::DownArrow);
-    assert_eq!(page.get(), 2);
+    assert_eq!(cat.get(), 2);
     press(dlg.window(), K::Home);
-    assert_eq!(page.get(), 0);
+    assert_eq!(cat.get(), 0);
+    press(dlg.window(), K::End);
+    assert_eq!(cat.get(), 3);
+    dlg.set_category(2);
+    press(dlg.window(), K::UpArrow);
+    assert_eq!(cat.get(), 1);
 }
 
 #[test]
 fn settings_ctrl_tab_works_from_an_edit() {
     init();
     let dlg = settings_dialog();
-    let (page, on_page) = last_int();
+    let (cat, on_cat) = last_int();
     let (ok, on_ok) = counter();
     let (edited, on_edited) = counter();
-    dlg.on_page_selected(on_page);
+    dlg.on_category_selected(on_cat);
     dlg.on_ok(on_ok);
     dlg.on_opt_text(move |_, _| on_edited());
+    dlg.set_sections(ModelRc::new(VecModel::from(vec![SectionRow {
+        title: "Section".into(),
+        description: "".into(),
+        kind: 0,
+    }])));
     dlg.set_rows(ModelRc::new(VecModel::from(vec![OptRow {
         kind: 4,
         label: "Value".into(),
@@ -714,8 +743,8 @@ fn settings_ctrl_tab_works_from_an_edit() {
         ..Default::default()
     }])));
     dlg.show().unwrap();
-    // Tab from the tree to the edit; Ctrl+Tab still switches pages from there,
-    // and Enter in the edit is OK.
+    // Tab from the category list to the edit; Ctrl+Tab still switches
+    // categories from there, and Enter in the edit is OK.
     for _ in 0..6 {
         press(dlg.window(), K::Tab);
         type_text(dlg.window(), "z");
@@ -725,9 +754,58 @@ fn settings_ctrl_tab_works_from_an_edit() {
     }
     assert!(edited.get() > 0, "Tab never reached the option edit");
     ctrl(dlg.window(), K::Tab);
-    assert_eq!(page.get(), 1);
+    assert_eq!(cat.get(), 1);
     press(dlg.window(), K::Return);
     assert_eq!(ok.get(), 1);
+}
+
+/// The Remote list keeps the focus when an entry is chosen: choosing one
+/// refreshes the section, and the arrows go on moving the selection.
+#[test]
+fn settings_remote_list_keeps_the_focus() {
+    use i_slint_backend_testing::ElementRoot;
+    init();
+    let dir = tempfile::tempdir().unwrap();
+    let git = koopagit_core::git_cli::Git::new(dir.path());
+    git.run(["init", "-q", "-b", "main"]).unwrap();
+    for name in ["alpha", "beta", "gamma"] {
+        let url = format!("https://example.com/{name}.git");
+        git.run(["remote", "add", name, url.as_str()]).unwrap();
+    }
+    let repo = koopagit_core::repo::Repo::discover(dir.path()).unwrap();
+    let dlg = settings::open_for_test(Some(&repo), Some("gitremote")).unwrap();
+    dlg.show().unwrap();
+    assert_eq!(dlg.get_remotes().row_count(), 3);
+    // Scroll the cards to the end, where the Remotes card is.
+    let position = slint::LogicalPosition::new(500.0, 400.0);
+    dlg.window()
+        .dispatch_event(slint::platform::WindowEvent::PointerMoved { position });
+    dlg.window()
+        .dispatch_event(slint::platform::WindowEvent::PointerScrolled {
+            position,
+            delta_x: 0.0,
+            delta_y: -5000.0,
+        });
+    let alpha = dlg
+        .root_element()
+        .query_descendants()
+        .match_predicate(|e| e.accessible_label().as_deref() == Some("alpha"))
+        .find_first()
+        .expect("the Remote list shows alpha");
+    let (p, size) = (alpha.absolute_position(), alpha.size());
+    click(
+        dlg.window(),
+        p.x + 4.0,
+        p.y + size.height / 2.0,
+        slint::platform::PointerEventButton::Left,
+    );
+    assert_eq!(dlg.get_remote_index(), 0);
+    press(dlg.window(), K::DownArrow);
+    assert_eq!(dlg.get_remote_index(), 1);
+    press(dlg.window(), K::DownArrow);
+    assert_eq!(dlg.get_remote_index(), 2);
+    press(dlg.window(), K::Home);
+    assert_eq!(dlg.get_remote_index(), 0);
 }
 
 // ---------------------------------------------------------------- Submodule Diff
@@ -858,4 +936,143 @@ fn commit_is_on_refs_menu_button() {
     }
     press(dlg.window(), K::Return);
     assert_eq!(*picks.borrow(), [0, 2]);
+}
+
+fn result(label: &str, available: bool) -> ResultRow {
+    ResultRow {
+        label: slint::StyledText::from_plain_text(label),
+        help: slint::StyledText::from_plain_text("help"),
+        location: "Log › Avatars".into(),
+        key: "".into(),
+        available,
+    }
+}
+
+/// Ctrl+F (Cmd+F on macOS) puts the focus in the search field; typing there
+/// searches (#204).
+#[test]
+fn settings_ctrl_f_focuses_the_search_field() {
+    init();
+    let dlg = settings_dialog();
+    let text = Rc::new(RefCell::new(String::new()));
+    let t = text.clone();
+    dlg.on_search_edited(move |s| *t.borrow_mut() = s.to_string());
+    dlg.show().unwrap();
+    ctrl(dlg.window(), "f");
+    type_text(dlg.window(), "log");
+    assert_eq!(text.borrow().as_str(), "log");
+    assert_eq!(dlg.get_search_text().as_str(), "log");
+}
+
+/// Escape clears a field with text; on an empty field it is Cancel.
+#[test]
+fn settings_escape_clears_the_search_then_cancels() {
+    init();
+    let dlg = settings_dialog();
+    let (cancel, on_cancel) = counter();
+    dlg.on_cancel(on_cancel);
+    let text = Rc::new(RefCell::new(String::from("unset")));
+    let t = text.clone();
+    dlg.on_search_edited(move |s| *t.borrow_mut() = s.to_string());
+    dlg.show().unwrap();
+    ctrl(dlg.window(), "f");
+    type_text(dlg.window(), "x");
+    press(dlg.window(), K::Escape);
+    assert_eq!(text.borrow().as_str(), "");
+    assert_eq!(dlg.get_search_text().as_str(), "");
+    assert_eq!(cancel.get(), 0);
+    press(dlg.window(), K::Escape);
+    assert_eq!(cancel.get(), 1);
+}
+
+/// Enter in the field opens the selected result; Down and Up skip results
+/// that cannot be chosen; without a result Enter is OK.
+#[test]
+fn settings_enter_opens_the_selected_result() {
+    init();
+    let dlg = settings_dialog();
+    let (chosen, on_chosen) = last_int();
+    let (ok, on_ok) = counter();
+    let (moved, on_moved) = last_int();
+    dlg.on_result_chosen(on_chosen);
+    dlg.on_ok(on_ok);
+    dlg.on_result_moved(on_moved);
+    dlg.show().unwrap();
+    ctrl(dlg.window(), "f");
+    press(dlg.window(), K::Return);
+    assert_eq!(ok.get(), 1);
+    type_text(dlg.window(), "g");
+    dlg.set_results(ModelRc::new(VecModel::from(vec![
+        result("Enable Gravatar", true),
+        result("Gravatar URL:", true),
+    ])));
+    dlg.set_result_index(0);
+    press(dlg.window(), K::DownArrow);
+    assert_eq!(moved.get(), 1);
+    press(dlg.window(), K::UpArrow);
+    assert_eq!(moved.get(), -1);
+    press(dlg.window(), K::Return);
+    assert_eq!(chosen.get(), 0);
+    assert_eq!(ok.get(), 1);
+    // Nothing that can be chosen: Enter is OK.
+    dlg.set_result_index(-1);
+    press(dlg.window(), K::Return);
+    assert_eq!(ok.get(), 2);
+}
+
+/// The "Context menu" section result moves the focus to the table's first
+/// check box: Space then ticks "Top level" of the first entry. The
+/// "Restore Default" result focuses that button.
+#[test]
+fn settings_context_menu_section_result_focuses_the_table() {
+    init();
+    let dlg = settings_dialog();
+    let toggled = Rc::new(RefCell::new(Vec::new()));
+    {
+        let toggled = toggled.clone();
+        dlg.on_menu_top_toggled(move |i, on| toggled.borrow_mut().push((i, on)));
+    }
+    dlg.set_category(1);
+    dlg.set_sections(ModelRc::new(VecModel::from(vec![SectionRow {
+        title: "Context menu".into(),
+        description: "".into(),
+        kind: 3,
+    }])));
+    let row = |label: &str| MenuRow {
+        label: label.into(),
+        help: "".into(),
+        top: false,
+        shift: false,
+    };
+    dlg.set_menu_rows(ModelRc::new(VecModel::from(vec![
+        row("Pull..."),
+        row("Push..."),
+    ])));
+    dlg.show().unwrap();
+    dlg.invoke_open_result(5, 0, -1);
+    press(dlg.window(), K::Space);
+    assert_eq!(*toggled.borrow(), vec![(0, true)]);
+    // The "Restore Default" result focuses the button under the table.
+    let (restored, on_restored) = counter();
+    dlg.on_menu_restore_default(on_restored);
+    dlg.invoke_open_result(7, 0, -1);
+    press(dlg.window(), K::Space);
+    assert_eq!(restored.get(), 1);
+}
+
+/// Ctrl+Tab from the search field clears it and moves the category.
+#[test]
+fn settings_ctrl_tab_from_the_search_field_clears_it() {
+    init();
+    let dlg = settings_dialog();
+    let (cat, on_cat) = last_int();
+    dlg.on_category_selected(on_cat);
+    dlg.show().unwrap();
+    ctrl(dlg.window(), "f");
+    type_text(dlg.window(), "log");
+    assert!(dlg.get_searching());
+    ctrl(dlg.window(), K::Tab);
+    assert_eq!(cat.get(), 1);
+    assert_eq!(dlg.get_search_text().as_str(), "");
+    assert!(!dlg.get_searching());
 }

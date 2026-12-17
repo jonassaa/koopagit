@@ -1330,19 +1330,19 @@ fn lfs_submenu(sel: &Selection) -> Option<Node> {
 }
 
 /// The rows of the settings dialog's "Context Menu" checklists, in table order:
-/// `(bit, label without accelerators)`. Separators, Abort Merge, Inaccessible
+/// `(bit, label without accelerators, help)`. Separators, Abort Merge, Inaccessible
 /// and consecutive rows sharing a bit are left out (`SetLookAndFeelPage.cpp:30-59`).
-pub fn settings_entries() -> Vec<(u64, String)> {
-    let mut out: Vec<(u64, String)> = Vec::new();
+pub fn settings_entries() -> Vec<(u64, String, &'static str)> {
+    let mut out: Vec<(u64, String, &'static str)> = Vec::new();
     for entry in TABLE {
         let Entry::Item(row) = entry else { continue };
         if row.bit == bits::INACCESSIBLE || (row.bit == bits::MERGE && row.args == ["abort"]) {
             continue;
         }
-        if out.last().is_some_and(|(b, _)| *b == row.bit) {
+        if out.last().is_some_and(|(b, _, _)| *b == row.bit) {
             continue;
         }
-        out.push((row.bit, strip_accelerators(row.label)));
+        out.push((row.bit, strip_accelerators(row.label), row.help));
     }
     out
 }
@@ -1422,7 +1422,11 @@ mod tests {
 
     #[test]
     fn nothing_offers_a_help_entry() {
-        assert!(settings_entries().iter().all(|(_, label)| label != "Help"));
+        assert!(
+            settings_entries()
+                .iter()
+                .all(|(_, label, _)| label != "Help")
+        );
         assert!(TABLE.iter().all(|e| match e {
             Entry::Item(row) => row.bit != bits::HELP,
             _ => true,
@@ -1732,8 +1736,12 @@ mod tests {
     #[test]
     fn settings_checklist_rows() {
         let rows = settings_entries();
-        let labels: Vec<&str> = rows.iter().map(|(_, l)| l.as_str()).collect();
+        let labels: Vec<&str> = rows.iter().map(|(_, l, _)| l.as_str()).collect();
         assert_eq!(&labels[..3], ["Clone...", "Pull...", "Fetch..."]);
+        // Each row carries its status-bar help, for the settings tooltip and search.
+        assert!(rows.iter().all(|(_, _, help)| !help.is_empty()));
+        let stash = rows.iter().find(|(_, l, _)| l == "Stash changes").unwrap();
+        assert!(stash.2.to_lowercase().contains("stash"), "{}", stash.2);
         assert_eq!(labels.iter().filter(|l| l.starts_with("Bisect")).count(), 1);
         assert!(!labels.contains(&"Abort Merge"));
         assert!(labels.contains(&"Merge..."));
