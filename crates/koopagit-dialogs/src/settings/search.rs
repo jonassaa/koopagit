@@ -16,6 +16,8 @@ pub enum Target {
     Option(usize, usize),
     /// A row of the context menu table.
     MenuEntry(usize),
+    /// The "Restore Default" button under the context menu table.
+    MenuRestore,
     /// A shown Advanced value: its index among the shown ones.
     Advanced(usize),
     /// Nothing: a hidden option, a hidden Advanced value or a removed page.
@@ -106,6 +108,13 @@ pub fn index(pages: &[Page]) -> Vec<Entry> {
                 for (i, (_, label, help)) in settings_entries().into_iter().enumerate() {
                     out.push(at(&label, help, "", Target::MenuEntry(i), true));
                 }
+                out.push(at(
+                    "Restore Default",
+                    "Sets both columns of the table back to the entries TortoiseGit shows by default.",
+                    "",
+                    Target::MenuRestore,
+                    true,
+                ));
             }
             if page.special == Special::Advanced {
                 let mut shown = 0;
@@ -321,6 +330,20 @@ mod tests {
             .unwrap();
         assert!(help_only.help.to_lowercase().contains("stash"));
         assert!(idx.iter().all(|e| !e.label.contains('&')));
+    }
+
+    #[test]
+    fn the_context_menu_restore_default_button_is_found() {
+        let idx = index(&pages(&env(true, false)));
+        let hits = found(&idx, "restore default");
+        let restore = hits
+            .iter()
+            .find(|e| e.location == "File manager › Context menu")
+            .expect("the table's Restore Default button");
+        assert_eq!(restore.label, "Restore Default");
+        assert_eq!(restore.target, Target::MenuRestore);
+        assert!(restore.available);
+        assert!(!restore.help.is_empty() && restore.help.chars().count() <= 200);
     }
 
     #[test]

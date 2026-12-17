@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use common::*;
 use koopagit_dialogs::*;
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 /// Records the last int a callback received (-1 = never called).
 fn last_int() -> (Rc<Cell<i32>>, impl Fn(i32) + 'static) {
@@ -759,6 +759,55 @@ fn settings_ctrl_tab_works_from_an_edit() {
     assert_eq!(ok.get(), 1);
 }
 
+/// The Remote list keeps the focus when an entry is chosen: choosing one
+/// refreshes the section, and the arrows go on moving the selection.
+#[test]
+fn settings_remote_list_keeps_the_focus() {
+    use i_slint_backend_testing::ElementRoot;
+    init();
+    let dir = tempfile::tempdir().unwrap();
+    let git = koopagit_core::git_cli::Git::new(dir.path());
+    git.run(["init", "-q", "-b", "main"]).unwrap();
+    for name in ["alpha", "beta", "gamma"] {
+        let url = format!("https://example.com/{name}.git");
+        git.run(["remote", "add", name, url.as_str()]).unwrap();
+    }
+    let repo = koopagit_core::repo::Repo::discover(dir.path()).unwrap();
+    let dlg = settings::open_for_test(Some(&repo), Some("gitremote")).unwrap();
+    dlg.show().unwrap();
+    assert_eq!(dlg.get_remotes().row_count(), 3);
+    // Scroll the cards to the end, where the Remotes card is.
+    let position = slint::LogicalPosition::new(500.0, 400.0);
+    dlg.window()
+        .dispatch_event(slint::platform::WindowEvent::PointerMoved { position });
+    dlg.window()
+        .dispatch_event(slint::platform::WindowEvent::PointerScrolled {
+            position,
+            delta_x: 0.0,
+            delta_y: -5000.0,
+        });
+    let alpha = dlg
+        .root_element()
+        .query_descendants()
+        .match_predicate(|e| e.accessible_label().as_deref() == Some("alpha"))
+        .find_first()
+        .expect("the Remote list shows alpha");
+    let (p, size) = (alpha.absolute_position(), alpha.size());
+    click(
+        dlg.window(),
+        p.x + 4.0,
+        p.y + size.height / 2.0,
+        slint::platform::PointerEventButton::Left,
+    );
+    assert_eq!(dlg.get_remote_index(), 0);
+    press(dlg.window(), K::DownArrow);
+    assert_eq!(dlg.get_remote_index(), 1);
+    press(dlg.window(), K::DownArrow);
+    assert_eq!(dlg.get_remote_index(), 2);
+    press(dlg.window(), K::Home);
+    assert_eq!(dlg.get_remote_index(), 0);
+}
+
 // ---------------------------------------------------------------- Submodule Diff
 
 /// CSubmoduleDiffDlg: no OK button, so Enter does nothing; Escape closes, F5
@@ -969,6 +1018,46 @@ fn settings_enter_opens_the_selected_result() {
     dlg.set_result_index(-1);
     press(dlg.window(), K::Return);
     assert_eq!(ok.get(), 2);
+}
+
+/// The "Context menu" section result moves the focus to the table's first
+/// check box: Space then ticks "Top level" of the first entry. The
+/// "Restore Default" result focuses that button.
+#[test]
+fn settings_context_menu_section_result_focuses_the_table() {
+    init();
+    let dlg = settings_dialog();
+    let toggled = Rc::new(RefCell::new(Vec::new()));
+    {
+        let toggled = toggled.clone();
+        dlg.on_menu_top_toggled(move |i, on| toggled.borrow_mut().push((i, on)));
+    }
+    dlg.set_category(1);
+    dlg.set_sections(ModelRc::new(VecModel::from(vec![SectionRow {
+        title: "Context menu".into(),
+        description: "".into(),
+        kind: 3,
+    }])));
+    let row = |label: &str| MenuRow {
+        label: label.into(),
+        help: "".into(),
+        top: false,
+        shift: false,
+    };
+    dlg.set_menu_rows(ModelRc::new(VecModel::from(vec![
+        row("Pull..."),
+        row("Push..."),
+    ])));
+    dlg.show().unwrap();
+    dlg.invoke_open_result(5, 0, -1);
+    press(dlg.window(), K::Space);
+    assert_eq!(*toggled.borrow(), vec![(0, true)]);
+    // The "Restore Default" result focuses the button under the table.
+    let (restored, on_restored) = counter();
+    dlg.on_menu_restore_default(on_restored);
+    dlg.invoke_open_result(7, 0, -1);
+    press(dlg.window(), K::Space);
+    assert_eq!(restored.get(), 1);
 }
 
 /// Ctrl+Tab from the search field clears it and moves the category.

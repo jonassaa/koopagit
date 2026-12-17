@@ -163,7 +163,10 @@ struct State {
 
 /// Where a chosen search result opens, as `open-result` takes it: `kind` 1
 /// section `index` with the focus on row `focus`, 2 row `index`, 3 context
-/// menu table row `index`, 4 Advanced row `index`.
+/// menu table row `index`, 4 Advanced row `index`, 5 section `index` with the
+/// focus on the context menu table's first check box, 6 section `index` with
+/// the focus on the first Advanced value, 7 the context menu table's
+/// "Restore Default" button.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Jump {
     kind: i32,
@@ -412,6 +415,11 @@ impl State {
             search::Target::Section(p) => {
                 self.show_page(p);
                 let s = self.sections(self.current).iter().position(|x| *x == p)?;
+                match self.pages[p].special {
+                    Special::ContextMenu => return Some(jump(5, s, -1)),
+                    Special::Advanced => return Some(jump(6, s, -1)),
+                    _ => {}
+                }
                 let focus = self
                     .row_map()
                     .iter()
@@ -434,6 +442,14 @@ impl State {
                     .position(|x| x.special == Special::ContextMenu)?;
                 self.show_page(p);
                 Some(jump(3, m, -1))
+            }
+            search::Target::MenuRestore => {
+                let p = self
+                    .pages
+                    .iter()
+                    .position(|x| x.special == Special::ContextMenu)?;
+                self.show_page(p);
+                Some(jump(7, 0, -1))
             }
             search::Target::Advanced(a) => {
                 let p = self
@@ -1928,6 +1944,23 @@ fn sync_model<T: Clone + PartialEq + 'static>(model: &VecModel<T>, rows: Vec<T>)
 
 /// Runs the dialog. `repo` is the repository the launcher was started in, if any.
 pub fn run(repo: Option<&Repo>, settings: Settings, inv: &Invocation) -> DialogResult<i32> {
+    let dlg = open(repo, settings, inv)?;
+    crate::window::run(&dlg, crate::window::names::SETTINGS)?;
+    Ok(0)
+}
+
+/// Builds the dialog for `repo` on `/page:<page>` without running it, for tests.
+#[doc(hidden)]
+pub fn open_for_test(repo: Option<&Repo>, page: Option<&str>) -> DialogResult<SettingsDialog> {
+    let inv = match page {
+        Some(page) => Invocation::new("settings").with("page", page),
+        None => Invocation::new("settings"),
+    };
+    open(repo, Settings::default(), &inv)
+}
+
+/// Builds the dialog and wires its callbacks to the state.
+fn open(repo: Option<&Repo>, settings: Settings, inv: &Invocation) -> DialogResult<SettingsDialog> {
     let cfg = GitConfig::new(repo.map(Repo::workdir));
     let state = Rc::new(RefCell::new(State::new(
         repo,
@@ -1981,10 +2014,16 @@ pub fn run(repo: Option<&Repo>, settings: Settings, inv: &Invocation) -> DialogR
             let st = state.borrow();
             if full {
                 let c = &pages::categories()[st.current];
+                // The cards are re-created only for another category, so a
+                // control in a card (the Remote list) keeps the focus.
+                if d.get_category() == st.current as i32 {
+                    sync_model(&sections, st.section_rows());
+                } else {
+                    sections.set_vec(st.section_rows());
+                }
                 d.set_category(st.current as i32);
                 d.set_category_title(c.label.into());
                 d.set_category_description(c.description.into());
-                sections.set_vec(st.section_rows());
                 rows.set_vec(st.rows());
             } else {
                 sync_model(&rows, st.rows());
@@ -2442,8 +2481,7 @@ pub fn run(repo: Option<&Repo>, settings: Settings, inv: &Invocation) -> DialogR
         });
     }
 
-    crate::window::run(&dlg, crate::window::names::SETTINGS)?;
-    Ok(0)
+    Ok(dlg)
 }
 
 #[cfg(test)]
@@ -2657,6 +2695,24 @@ mod tests {
         let first = &st.rows()[jump.focus as usize];
         assert_eq!(st.section_rows()[first.section as usize].title, "Describe");
 
+        // The context menu and Advanced sections focus their first check box
+        // and their first value.
+        for (text, special, kind) in [
+            ("context menu", Special::ContextMenu, 5),
+            ("advanced", Special::Advanced, 6),
+        ] {
+            st.search(text);
+            let p = st.pages.iter().position(|x| x.special == special).unwrap();
+            let i = st
+                .hits
+                .iter()
+                .position(|h| st.index[h.entry].target == search::Target::Section(p))
+                .unwrap();
+            let jump = st.choose(i).unwrap();
+            assert_eq!(jump.kind, kind, "{text}");
+            assert_eq!(st.sections(st.current)[jump.index as usize], p, "{text}");
+        }
+
         // A context menu entry and an Advanced value.
         st.search("stash apply");
         let i = st
@@ -2667,6 +2723,16 @@ mod tests {
         let jump = st.choose(i).unwrap();
         assert_eq!(jump.kind, 3);
         assert_eq!(st.menu_rows()[jump.index as usize].label, "Stash Apply");
+        st.search("restore default");
+        let i = st
+            .hits
+            .iter()
+            .position(|h| st.index[h.entry].target == search::Target::MenuRestore)
+            .unwrap();
+        st.show_category(0);
+        let jump = st.choose(i).unwrap();
+        assert_eq!(jump.kind, 7);
+        assert!(st.special_section(Special::ContextMenu).is_some());
         st.search("NumDiffWarning");
         let jump = st.choose(0).unwrap();
         assert_eq!(jump.kind, 4);

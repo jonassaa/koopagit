@@ -1,5 +1,6 @@
 // CSettings (TortoiseProc/Settings/Settings.cpp), redesigned (#204): a sidebar
 // of categories, each category's sections as cards, an explanation under each setting.
+import "../../koopagit-ui-common/ui/fonts/CascadiaCode-Regular.ttf";
 import { Button, CheckBox, LineEdit, TextEdit, ComboBox, ListView, ScrollView, VerticalBox, HorizontalBox, Palette } from "std-widgets.slint";
 import { NoticeBar, KoopaWindow, DialogKeys, SpaceActivate, Theme } from "@koopagit_ui_common";
 
@@ -566,6 +567,12 @@ export component SettingsDialog inherits KoopaWindow {
     in-out property <int> focus-row: -1;
     in-out property <int> jump-menu: -1;
     in-out property <int> jump-adv: -1;
+    // A section result focuses the context menu table's or the Advanced
+    // list's row `focus-menu` / `focus-adv`, without the highlight.
+    in-out property <int> focus-menu: -1;
+    in-out property <int> focus-adv: -1;
+    // A search result for the "Restore Default" button under the table.
+    in-out property <bool> jump-restore: false;
     in-out property <int> highlight-row: -1;
     in-out property <int> highlight-menu: -1;
     in-out property <int> highlight-adv: -1;
@@ -675,6 +682,9 @@ export component SettingsDialog inherits KoopaWindow {
         root.focus-row = -1;
         root.jump-menu = -1;
         root.jump-adv = -1;
+        root.focus-menu = -1;
+        root.focus-adv = -1;
+        root.jump-restore = false;
     }
     // Scrolls to section `s` of the current category.
     public function jump-to-section(s: int) {
@@ -684,13 +694,17 @@ export component SettingsDialog inherits KoopaWindow {
         root.jump-tick += 1;
     }
     // Opens a search result in the current category: `kind` 1 section `i`
-    // (focus on row `focus`), 2 row `i`, 3 context menu row `i`, 4 Advanced row `i`.
+    // (focus on row `focus`), 2 row `i`, 3 context menu row `i`, 4 Advanced row `i`,
+    // 5 section `i` (focus on the first context menu check box), 6 section `i`
+    // (focus on the first Advanced value), 7 the context menu "Restore Default".
     public function open-result(kind: int, i: int, focus: int) {
         root.reset-jump();
-        if (kind == 1) {
+        if (kind == 1 || kind == 5 || kind == 6) {
             root.current-section = i;
             root.jump-section = i;
-            root.focus-row = focus;
+            root.focus-row = kind == 1 ? focus : -1;
+            root.focus-menu = kind == 5 ? 0 : -1;
+            root.focus-adv = kind == 6 ? 0 : -1;
         } else if (kind == 2) {
             root.jump-row = i;
             root.highlight-row = i;
@@ -700,6 +714,8 @@ export component SettingsDialog inherits KoopaWindow {
         } else if (kind == 4) {
             root.jump-adv = i;
             root.highlight-adv = i;
+        } else if (kind == 7) {
+            root.jump-restore = true;
         }
         root.jump-tick += 1;
     }
@@ -1031,7 +1047,7 @@ export component SettingsDialog inherits KoopaWindow {
                                                                 alignment: center;
                                                                 CheckBox {
                                                                     checked: m.top;
-                                                                    property <int> ft: root.jump-menu == i ? root.jump-tick : 0;
+                                                                    property <int> ft: root.jump-menu == i || root.focus-menu == i ? root.jump-tick : 0;
                                                                     changed ft => { if (self.ft > 0) { self.focus(); } }
                                                                     accessible-label: m.label + ": Top level";
                                                                     toggled => { root.menu-top-toggled(i, self.checked); }
@@ -1052,7 +1068,17 @@ export component SettingsDialog inherits KoopaWindow {
                                                 HorizontalLayout {
                                                     padding-top: 6px;
                                                     alignment: start;
-                                                    Button { text: "Restore Default"; clicked => { root.menu-restore-default(); } }
+                                                    Button {
+                                                        text: "Restore Default";
+                                                        property <int> ft: root.jump-restore ? root.jump-tick : 0;
+                                                        changed ft => {
+                                                            if (self.ft > 0) {
+                                                                root.reveal(self.absolute-position.y);
+                                                                self.focus();
+                                                            }
+                                                        }
+                                                        clicked => { root.menu-restore-default(); }
+                                                    }
                                                 }
                                             }
                                             MenuPreview {
@@ -1172,7 +1198,7 @@ export component SettingsDialog inherits KoopaWindow {
                                                             LineEdit {
                                                                 width: 160px;
                                                                 text: kv.value;
-                                                                property <int> ft: root.jump-adv == i ? root.jump-tick : 0;
+                                                                property <int> ft: root.jump-adv == i || root.focus-adv == i ? root.jump-tick : 0;
                                                                 changed ft => { if (self.ft > 0) { self.focus(); } }
                                                                 enabled: kv.enabled;
                                                                 edited(t) => { root.advanced-edited(i, t); }
@@ -1299,7 +1325,8 @@ export component SettingsDialog inherits KoopaWindow {
                                                 if r.key != "": Text {
                                                     text: r.key;
                                                     font-size: 11px;
-                                                    font-family: "Menlo";
+                                                    // The bundled monospace font, the same on every system.
+                                                    font-family: "Cascadia Code";
                                                     color: Theme.muted;
                                                     vertical-alignment: center;
                                                 }
